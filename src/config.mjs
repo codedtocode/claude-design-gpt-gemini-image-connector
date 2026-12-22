@@ -18,8 +18,9 @@ const schema = z.strictObject({
     modes: z.strictObject({ standard: z.string().default(''), best: z.string().default('') }).prefault({}), // names in Gemini's mode menu; empty = leave as it is
   }).prefault({}),
   tunnel: z.discriminatedUnion('mode', [
-    z.strictObject({ mode: z.literal('quick') }), // free Cloudflare address that changes when the tunnel restarts
-    z.strictObject({ mode: z.literal('command'), command: z.array(z.string()).min(1), url: z.url() }), // your own tunnel with a fixed address
+    z.strictObject({ mode: z.literal('quick') }), // free Cloudflare address, only for trying things out: it changes after sleep, a lost connection or a restart
+    z.strictObject({ mode: z.literal('ngrok'), domain: z.string().regex(/^[a-z0-9.-]+\.[a-z]+$/i, 'only the domain, like your-name.ngrok-free.app'), authtoken: z.string().min(20) }), // fixed address of a free ngrok account
+    z.strictObject({ mode: z.literal('command'), command: z.array(z.string()).min(1), url: z.url() }), // any other tunnel program with a fixed address
     z.strictObject({ mode: z.literal('none') }),
   ]).default({ mode: 'quick' }),
   browserData: z.string().default(''), // user data folder of the browser; empty = Microsoft Edge

@@ -46,13 +46,23 @@ The object is generated on a flat magenta or green background, which is then rem
 
 ## The address
 
-By default the program opens a free Cloudflare quick tunnel. Its address stays the same when you restart the program, but **changes when the computer restarts**, and then you have to replace the connector in claude.ai.
+claude.ai reaches this program through a tunnel. There are two ways:
 
-For a permanent address, use your own tunnel, for example a free ngrok account with its fixed domain:
+**Permanent address (recommended), with a free ngrok account.** You add the connector in claude.ai once.
+
+1. Sign up at [ngrok.com](https://ngrok.com). The free plan needs no credit card and includes one fixed domain, 1 GB of traffic and 20,000 requests a month.
+2. Copy your authtoken from [dashboard.ngrok.com/get-started/your-authtoken](https://dashboard.ngrok.com/get-started/your-authtoken) and your domain (it ends in `.ngrok-free.app` or `.ngrok-free.dev`) from the Domains page.
+3. Put both in `config.json` and restart the program:
 
 ```json
-"tunnel": { "mode": "command", "command": ["ngrok", "http", "8787", "--url", "https://your-name.ngrok-free.app"], "url": "https://your-name.ngrok-free.app" }
+"tunnel": { "mode": "ngrok", "domain": "your-name.ngrok-free.app", "authtoken": "..." }
 ```
+
+**Temporary address, no account (`"mode": "quick"`, the default).** A free Cloudflare quick tunnel. It survives a restart of the program, but its address **changes whenever the computer sleeps, restarts or loses its connection for a while**. The program notices, opens a new one and prints it; you then have to replace the connector in claude.ai.
+
+Any other tunnel with a fixed address works too: `{ "mode": "command", "command": ["program", "argument"], "url": "https://your-address" }`.
+
+The current address is always in `state/address.txt`.
 
 ## Good to know
 

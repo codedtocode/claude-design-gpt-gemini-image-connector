@@ -12,7 +12,7 @@ import { ChatGPT } from './providers/chatgpt.mjs';
 import { Gemini } from './providers/gemini.mjs';
 import { Store } from './store.mjs';
 import { Studio } from './studio.mjs';
-import { openTunnel } from './tunnel.mjs';
+import { Tunnel } from './tunnel.mjs';
 
 const stateDir = path.join(ROOT, 'state');
 
@@ -54,10 +54,17 @@ async function main() {
     });
   }
 
-  const { url, isNew } = await openTunnel({ config, port: config.port, instance, stateDir, log });
-  const address = `${url ?? `http://127.0.0.1:${config.port}`}/mcp/${secret}`;
-  console.log(`\nConnector address (private, anyone who has it can use your plans):\n\n  ${address}\n`);
-  console.log(isNew ? 'This address is NEW. Add it at https://claude.ai/customize/connectors and remove the old one.\n' : 'Same address as before; nothing to change in claude.ai.\n');
+  const addressFile = path.join(stateDir, 'address.txt');
+  const show = (url) => {
+    const address = `${url ?? `http://127.0.0.1:${config.port}`}/mcp/${secret}`;
+    const same = fs.existsSync(addressFile) && fs.readFileSync(addressFile, 'utf8').trim() === address;
+    fs.writeFileSync(addressFile, `${address}\n`);
+    console.log(`\nConnector address (private, anyone who has it can use your plans):\n\n  ${address}\n`);
+    console.log(same ? 'Same address as before; nothing to change in claude.ai.\n' : 'This address is NEW. Add it at https://claude.ai/customize/connectors and remove the old one.\n');
+  };
+  const tunnel = new Tunnel({ settings: config.tunnel, port: config.port, instance, stateDir, log });
+  show(await tunnel.open());
+  tunnel.watch(show);
 }
 
 function readSecret() {
