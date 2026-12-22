@@ -1,5 +1,6 @@
 // Turns "artwork on a flat key-coloured background" into a trimmed transparent PNG.
 import sharp from 'sharp';
+import { UserError } from '../errors.mjs';
 
 const SOLID_BG = 60; // colour distance below which a pixel is background
 const NEAR_KEY = 120; // colours this close to the key are treated as background noise at the edges
@@ -25,11 +26,11 @@ export async function cutOut(input) {
   });
   const key = [0, 1, 2].map((c) => corners.reduce((s, p) => s + p[c], 0) / 4);
   if (corners.some((p) => Math.hypot(...p.map((v, c) => v - key[c])) > 40)) {
-    throw new Error('The background is not one flat colour, so it cannot be removed cleanly. Generate the image again.');
+    throw new UserError('The background is not one flat colour, so it cannot be removed cleanly. Generate the image again.');
   }
   const keyIsGreen = key[1] > Math.max(key[0], key[2]);
   if (tint(...key, keyIsGreen) < 80) {
-    throw new Error(`The background is rgb(${key.map(Math.round)}), not the magenta or green that was asked for. Generate the image again.`);
+    throw new UserError(`The background is rgb(${key.map(Math.round)}), not the magenta or green that was asked for. Generate the image again.`);
   }
 
   const dist = new Float32Array(n);
@@ -56,7 +57,7 @@ export async function cutOut(input) {
   }
 
   const box = bounds(out, w, h);
-  if (!box) throw new Error('The image is empty: everything matched the background colour.');
+  if (!box) throw new UserError('The image is empty: everything matched the background colour.');
   if (box.left <= 1 || box.top <= 1 || box.left + box.width >= w - 1 || box.top + box.height >= h - 1) {
     warnings.push('The artwork touches the edge of the canvas and may be cut off.');
   }
