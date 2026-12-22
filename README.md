@@ -72,4 +72,6 @@ The current address is always in `state/address.txt`.
 
 ## Development
 
-`npm test` runs everything, including the website drivers against fake copies of both sites in a blank headless Edge. `spike/NOTES.md` has the findings that led to this design.
+`npm test` runs everything, including the website drivers against fake copies of both sites in a blank headless Edge.
+
+How an image gets into a design: the tool returns it as an MCP `image` result, claude.ai saves that as a file for Claude, Claude copies the file to `/mnt/user-data/outputs` and uploads it as a design asset. Designs cannot load images from other websites, which is why there is no plain link.

@@ -3,6 +3,6 @@ node_modules/
 # personal settings (account names) and local state
 config.json
 state/
-spike/logs/
-spike/out/
 design-assets/
+# throwaway experiments and private notes
+spike/

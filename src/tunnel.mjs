@@ -16,10 +16,13 @@ export class Tunnel {
   /** Opens the tunnel, or keeps the one that still works. @returns {Promise<string|null>} the public address */
   async open() {
     const { mode } = this.settings;
-    if (mode === 'none') return null;
-    if (mode === 'ngrok') return this.#openNgrok();
-    const fixed = mode === 'command' ? new URL(this.settings.url).origin : null;
     const last = fs.existsSync(this.note) ? JSON.parse(fs.readFileSync(this.note, 'utf8')) : {};
+    if (mode === 'none' || mode === 'ngrok') {
+      stopCloudflared(last.pid); // from before the setting was changed: it would keep a second address open
+      fs.rmSync(this.note, { force: true });
+      return mode === 'none' ? null : this.#openNgrok();
+    }
+    const fixed = mode === 'command' ? new URL(this.settings.url).origin : null;
     const known = fixed ?? last.url;
     if (known && (await this.reaches(known))) return known;
     if (!fixed) stopCloudflared(last.pid); // Cloudflare forgets quick tunnels that lost their connection; the program keeps trying in vain
@@ -92,6 +95,7 @@ export class Tunnel {
     child.on('error', (err) => { ended = err.message; });
     child.on('exit', (code) => { ended ??= `exit code ${code}`; });
     child.unref();
+    fs.writeFileSync(this.note, JSON.stringify({ pid: child.pid })); // so the next start can stop it if this one is interrupted
     for (let i = 0; i < 60 && !ended; i++) {
       await sleep(1000);
       const url = fixed ?? fs.readFileSync(output, 'utf8').match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0];
