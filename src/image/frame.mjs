@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { UserError } from '../errors.mjs';
 
 const SMOOTH = 9; // half-width of the averaging window that hides wood grain and similar texture
+const LINES = [0.36, 0.4, 0.44, 0.48, 0.5, 0.52, 0.56, 0.6, 0.64]; // where along a side its thickness is measured
 const BANDS = 4; // each side is checked in this many layers, so a thin ornament tip is not averaged away
 
 /**
@@ -22,20 +23,26 @@ export async function measureFrame(png) {
   const away = (p) => Math.hypot(...p.map((v, c) => v - fill[c]));
   const flatCentre = centre.filter((p) => away(p) > 14).length / centre.length < 0.02;
 
-  // Border thickness: walk inwards from the middle of each side until the colour settles on the centre fill.
-  const walk = (get, len) => {
-    for (let i = 0; i < len / 2; i++) if ([0, 1, 2, 3, 4, 5].every((k) => away(get(i + k)) < 28)) return i;
-    return null;
+  // Border thickness: the last pixel on the way in that differs from the centre fill. Stopping at the first pixels that
+  // match is not enough, because dark wood can look like a dark centre. That is only used when the centre is not plain.
+  const lastLoud = (get, len) => {
+    for (let i = Math.floor(len * 0.35); i > 0; i--) if (away(get(i - 1)) >= 28) return i;
+    return 0;
   };
-  const [cx, cy] = [w >> 1, h >> 1];
+  const firstQuiet = (get, len) => {
+    for (let i = 0; i < len / 2; i++) if ([0, 1, 2, 3, 4, 5].every((k) => away(get(i + k)) < 28)) return i;
+    return 0;
+  };
+  // Several lines per side, so a speck or a scratch on one of them does not count.
+  const thickness = (get, len, across) => median(LINES.map((at) => (flatCentre ? lastLoud : firstQuiet)((i) => get(i, Math.round(across * at)), len)));
   const border = {
-    top: walk((i) => px(cx, i), h),
-    right: walk((i) => px(w - 1 - i, cy), w),
-    bottom: walk((i) => px(cx, h - 1 - i), h),
-    left: walk((i) => px(i, cy), w),
+    top: thickness((i, at) => px(at, i), h, w),
+    right: thickness((i, at) => px(w - 1 - i, at), w, h),
+    bottom: thickness((i, at) => px(at, h - 1 - i), h, w),
+    left: thickness((i, at) => px(i, at), w, h),
   };
   const sizes = Object.values(border);
-  if (sizes.some((v) => v === null || v < 2)) {
+  if (sizes.some((v) => v < 2)) {
     throw new UserError('No clear border around an empty centre was found, so this image cannot be used as a 9-slice frame. Generate it again and ask for a plain, empty centre.');
   }
 

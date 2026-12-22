@@ -20,13 +20,14 @@ const frame = {
 let base;
 let http;
 let client;
+let config;
 let release = null; // when set, the fake website waits for it
 const logs = [];
 
 before(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdi-'));
   const store = new Store({ images: path.join(dir, 'images'), state: path.join(dir, 'state') });
-  const config = { ...loadConfig(path.join(dir, 'none')), waitSeconds: 2 };
+  config = { ...loadConfig(path.join(dir, 'none')), waitSeconds: 30 };
   const provider = { generate: async (r) => { r.onSent(); if (release) await release; return { data: smallFrame, mime: 'image/png' }; } };
   const references = new References({ folder: path.join(dir, 'references'), store });
   const studio = new Studio({ config, store, references, providers: { chatgpt: provider, gemini: provider } });
@@ -68,7 +69,9 @@ test('from style to finished image, small enough for claude.ai', async () => {
 test('a slow image is picked up later with get_image', async () => {
   let go;
   release = new Promise((r) => { go = r; });
+  config.waitSeconds = 1;
   const first = await call('generate_image', { ...frame, name: 'slow-frame' });
+  config.waitSeconds = 30;
   assert.match(first.content[0].text, /still being made[\s\S]*get_image/);
   go();
   release = null;

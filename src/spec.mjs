@@ -164,7 +164,7 @@ function editPrompt({ change, key, type }) {
 }
 
 const RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
-function nearestRatio({ width, height }) {
+export function nearestRatio({ width, height }) {
   const off = (r) => { const [w, h] = r.split(':').map(Number); return Math.abs(Math.log(width / height / (w / h))); };
   return RATIOS.reduce((best, r) => (off(r) < off(best) ? r : best));
 }

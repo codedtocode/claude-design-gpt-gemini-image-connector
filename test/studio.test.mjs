@@ -137,7 +137,7 @@ test('an edit sends the original and keeps the old version', async () => {
   const job = await studio.wait(studio.edit({ name: 'settings-frame', change: 'The wood is much darker, almost black' }));
   assert.equal(job.status, 'done', job.error);
   assert.match(calls[1].prompt, /^Edit the attached picture.*Change only this: The wood is much darker, almost black\. Keep everything else.*pure magenta #FF00FF/);
-  assert.equal(calls[1].ratio, calls[0].ratio);
+  assert.deepEqual([calls[0].ratio, calls[1].ratio], ['4:3', '1:1'], 'an edit follows the real shape of the picture, which is square here');
   assert.equal(Buffer.compare(await sharp(calls[1].picture).raw().toBuffer(), await sharp(smallFrame).raw().toBuffer()), 0, 'same pixels as the original');
   assert.equal(fs.readdirSync(path.join(store.images, '_old')).length, 1);
   assert.match(store.get('settings-frame').subject, /Changed: The wood is much darker/);

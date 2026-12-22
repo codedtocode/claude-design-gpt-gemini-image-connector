@@ -47,7 +47,7 @@ async function nineSlice(art, spec, density) {
   const size = { width: Math.round(width * k), height: Math.round(height * k) };
   const png = await sharp(art).resize({ ...size, fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
   const warnings = [];
-  if (slice === cssCorner && k > 1) warnings.push('The border is thicker than the generated one, so it was enlarged and may look soft.');
+  if (slice === cssCorner && k > 1) warnings.push('The border had to be enlarged and may look soft. If the corners look far too big, the border colour is too close to the centre colour to be measured: make the image again with a lighter trim along the inside.');
   if (cssCorner * 2 > Math.min(spec.width, spec.height)) warnings.push(`The corners need ${cssCorner} px each, more than fits in ${spec.width}x${spec.height}. Use a thinner border.`);
   if (!m.flatCentre) warnings.push('The centre of the frame is not plain, so it will be stretched together with the frame.');
   return {

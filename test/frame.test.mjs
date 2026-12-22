@@ -28,6 +28,13 @@ test('measures a frame that is not square', async () => {
   assert.equal(m.fill, '#1b2233');
 });
 
+test('is not fooled by a border as dark as the centre', async () => {
+  const m = await measureFrame(await drawn(`<rect width="600" height="400" fill="#000"/><rect x="6" y="6" width="588" height="388" fill="#201c22"/>
+    <rect x="26" y="26" width="548" height="348" fill="#d8dde2"/><rect x="30" y="30" width="540" height="340" fill="#161c2e"/><rect x="299" y="90" width="3" height="3" fill="#fff"/>`));
+  assert.deepEqual(m.border, { top: 30, right: 30, bottom: 30, left: 30 });
+  assert.ok(m.corner < 60, `corner ${m.corner}`);
+});
+
 test('notices a centre that is not empty', async () => {
   const m = await measureFrame(await drawn('<rect width="600" height="400" fill="#6b4a2f"/><rect x="30" y="30" width="540" height="340" fill="#1b2233"/><circle cx="260" cy="170" r="25" fill="#fff"/>'));
   assert.equal(m.flatCentre, false);

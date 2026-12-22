@@ -1,8 +1,9 @@
 // Runs one image job at a time: rules -> prompt -> website -> clean-up -> saved file.
 import { randomBytes } from 'node:crypto';
+import sharp from 'sharp';
 import { UserError } from './errors.mjs';
 import { finish } from './image/finish.mjs';
-import { buildEdit, buildPrompt, buildSpec } from './spec.mjs';
+import { buildEdit, buildPrompt, buildSpec, nearestRatio } from './spec.mjs';
 
 const clip = (s) => s.slice(-1500);
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
@@ -60,6 +61,8 @@ export class Studio {
     try {
       const prompt = buildPrompt(spec);
       const picture = spec.editOf ? await this.references.edit(spec.editOf) : spec.reference ? await this.references.style(spec.reference) : null;
+      // The websites do not always follow the asked shape, so an edit goes by the picture that is really there.
+      if (spec.editOf) spec.ratio = nearestRatio(await sharp(picture).metadata());
       const result = await this.providers[job.provider].generate({
         prompt, picture, ratio: spec.ratio, quality: spec.quality,
         onSent: () => this.store.countUse(job.provider), // it counts against the plan from here on, even if a later step fails
