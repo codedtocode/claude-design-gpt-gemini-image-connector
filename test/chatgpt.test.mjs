@@ -20,9 +20,18 @@ describe('ChatGPT driver, on a fake site in a blank headless Edge', { skip: !edg
   test('sends the prompt once and returns the finished image, not the preview', async () => {
     let sent = 0;
     const r = await chatgpt.generate({ prompt: PROMPT, onSent: () => sent++ });
-    assert.deepEqual(sites.state.prompts.map((p) => p.trim()), [PROMPT]);
+    assert.deepEqual(sites.state.prompts, [{ text: PROMPT, chosen: 'false' }]);
     assert.equal(sent, 1);
     assert.equal(Buffer.compare(r.data, sites.final), 0, 'original bytes');
+  });
+
+  test('best quality uses Thinking, standard does not', async () => {
+    for (const thinking of [true, false]) {
+      sites.state.thinking = thinking;
+      assert.equal((await chatgpt.generate({ prompt: PROMPT, quality: 'best' })).model, 'ChatGPT, Thinking');
+      assert.equal((await chatgpt.generate({ prompt: PROMPT, quality: 'standard' })).model, 'ChatGPT');
+    }
+    assert.deepEqual(sites.state.prompts.map((p) => p.chosen), ['true', 'false', 'true', 'false']);
   });
 
   test('a text answer, such as a used-up limit, is passed on', async () => {

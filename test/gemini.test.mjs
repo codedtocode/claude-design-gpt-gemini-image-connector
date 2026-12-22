@@ -16,10 +16,11 @@ describe('Gemini driver, on a fake site in a blank headless Edge', { skip: !edge
   after(() => fake.stop());
   beforeEach(() => fake.reset());
 
-  test('picks the mode and reads an image whose address no longer works', async () => {
+  test('picks mode, shape and size, and reads an image whose address no longer works', async () => {
     sites.state.scenario = 'blob';
-    const r = await gemini.generate({ prompt: PROMPT, quality: 'best' });
-    assert.equal(r.model, 'Gemini, Neon');
+    const r = await gemini.generate({ prompt: PROMPT, ratio: '4:3', quality: 'best' });
+    assert.equal(r.model, 'Gemini, Neon, 4:3, 2K');
+    assert.deepEqual(sites.state.prompts, [{ text: PROMPT, chosen: 'Neon 4:3 2K' }]);
     assert.equal(await pixels(r.data), await pixels(sites.final), 'same pixels');
   });
 

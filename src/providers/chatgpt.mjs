@@ -5,8 +5,8 @@ export class ChatGPT extends SiteProvider {
   constructor(session, { origin = 'https://chatgpt.com', ...options } = {}) {
     super(session, {
       key: 'chatgpt', label: 'ChatGPT',
-      busy: '[data-testid="stop-button"]',
-      reply: '[data-message-author-role="assistant"]',
+      busy: '[data-talvt-turn-state="in_progress"], [data-testid="stop-button"]',
+      reply: '[data-response-body], [data-message-author-role="assistant"]',
     }, options);
     this.origin = origin;
   }
@@ -18,7 +18,19 @@ export class ChatGPT extends SiteProvider {
     if (!loggedIn) throw new UserError('ChatGPT is not logged in. The user has to log in at chatgpt.com in Microsoft Edge.');
   }
 
-  async prepare() {
-    return 'ChatGPT';
+  /** "Thinking" is the only on/off button in the text box area. It stays as it is if that ever changes. */
+  async prepare(tab, { quality }) {
+    const wanted = quality === 'best';
+    const state = () => tab.evaluate((s) => {
+      const found = document.querySelector('[contenteditable=true]')?.closest('form')?.querySelectorAll(s) ?? [];
+      return found.length === 1 ? found[0].getAttribute('aria-pressed') === 'true' : null;
+    }, 'button[aria-pressed]');
+    let on = await state();
+    if (on !== null && on !== wanted) {
+      await tab.click('form button[aria-pressed]');
+      await new Promise((r) => setTimeout(r, 400));
+      on = await state();
+    }
+    return on ? 'ChatGPT, Thinking' : 'ChatGPT';
   }
 }

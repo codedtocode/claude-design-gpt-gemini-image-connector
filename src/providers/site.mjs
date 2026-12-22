@@ -16,9 +16,10 @@ export class SiteProvider {
     try {
       const tab = await this.session.tab(this.site.key);
       await this.open(tab);
-      const model = await this.prepare(tab, { ratio, quality });
-      const before = await tab.evaluate(largeImages);
       await this.#type(tab, prompt);
+      const model = await this.prepare(tab, { ratio, quality }); // some options only show once there is text
+      const before = await tab.evaluate(largeImages);
+      await this.#focus(tab, prompt);
       await tab.press('Enter');
       sent = true;
       onSent();
@@ -45,14 +46,19 @@ export class SiteProvider {
   }
 
   async #type(tab, prompt) {
-    const focused = await tab.waitFor(() => {
-      const box = [...document.querySelectorAll('[contenteditable=true]')].find((e) => e.getBoundingClientRect().width > 100);
-      box?.focus();
-      return !!box && box.contains(document.activeElement);
-    });
+    const focused = await tab.waitFor(focusBox);
     if (!focused) throw new UserError(`The text box on ${this.site.label} was not found. The website may have changed. Nothing was sent.`);
     await tab.insertText(prompt);
-    const same = await tab.waitFor((p) => document.activeElement.innerText.replace(/\s+/g, ' ').trim() === p, { timeout: 4000, args: [prompt] });
+    await this.#focus(tab, prompt);
+  }
+
+  /** Puts the cursor in the text box and makes sure it holds the prompt, the whole prompt and nothing else. */
+  async #focus(tab, prompt) {
+    const same = await tab.waitFor((p) => {
+      const box = [...document.querySelectorAll('[contenteditable=true]')].find((e) => e.getBoundingClientRect().width > 100);
+      box?.focus();
+      return !!box?.contains(document.activeElement) && box.innerText.replace(/\s+/g, ' ').trim() === p;
+    }, { timeout: 5000, args: [prompt] });
     if (!same) throw new UserError(`The prompt did not arrive in ${this.site.label}'s text box as written, so it was not sent. Is there a draft in it, or did someone type at the same time?`);
     await sleep(300);
   }
@@ -80,6 +86,12 @@ export class SiteProvider {
 }
 
 // ---- These functions run inside the web page ----
+
+function focusBox() {
+  const box = [...document.querySelectorAll('[contenteditable=true]')].find((e) => e.getBoundingClientRect().width > 100);
+  box?.focus();
+  return !!box?.contains(document.activeElement);
+}
 
 function largeImages() {
   return [...document.querySelectorAll('img')].filter((i) => i.naturalWidth >= 512 && i.naturalHeight >= 256).map((i) => i.src);
