@@ -37,11 +37,22 @@ test('icon: exact box, centred, nothing cut off', async () => {
   assert.equal(data[(2 * 128 + 64) * 4 + 3], 255);
 });
 
-test('button: stretched when the proportions are close, centred with a warning when not', async () => {
+test('button: fills the box; when too long, only the middle is squeezed', async () => {
   const spec = { type: 'button', fit: 'exact', transparent: true, width: 200, height: 60 };
-  const close = await finish(await scene('<rect x="50" y="200" width="500" height="160" fill="#c33"/>'), spec, { maxBytes: MAX });
+  const close = await finish(await scene('<rect x="50" y="200" width="500" height="152" fill="#c33"/>'), spec, { maxBytes: MAX });
   assert.deepEqual([close.width, close.height, close.warnings.length], [400, 120, 0]);
-  const off = await finish(await scene('<rect x="100" y="100" width="400" height="400" fill="#c33"/>'), spec, { maxBytes: MAX });
+  // 5:1 with a round rivet at each end: the rivets must stay round
+  const long = await finish(await scene('<rect x="50" y="200" width="500" height="100" fill="#c33"/><circle cx="85" cy="250" r="20" fill="#3c3"/><circle cx="515" cy="250" r="20" fill="#3c3"/>'), spec, { maxBytes: MAX });
+  assert.deepEqual([long.width, long.height, long.warnings.length], [333, 100, 0]); // 100 px tall originally, so not enlarged to 120
+  const { data } = await sharp(long.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const green = (x, y) => data[(y * 333 + x) * 4 + 1] > 150;
+  const across = Array.from({ length: 150 }, (_, x) => green(x, 50)).filter(Boolean).length;
+  const down = Array.from({ length: 100 }, (_, y) => green(35, y)).filter(Boolean).length;
+  assert.ok(across > 34 && Math.abs(across - down) <= 3, `rivet is ${across}x${down}`);
+});
+
+test('divider: centred with a warning when the proportions are far off', async () => {
+  const off = await finish(await scene('<rect x="100" y="100" width="400" height="400" fill="#c33"/>'), { type: 'divider', fit: 'exact', transparent: true, width: 200, height: 60 }, { maxBytes: MAX });
   assert.match(off.warnings[0], /1\.00:1 instead of 3\.33:1/);
 });
 

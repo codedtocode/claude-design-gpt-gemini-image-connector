@@ -70,6 +70,7 @@ export function frameCss({ slice, cssCorner, fill }) {
 async function exactFit(art, spec, density) {
   const { width, height } = await sharp(art).metadata();
   const off = width / height / (spec.width / spec.height);
+  if (spec.type === 'button' && (off > 1.06 || off < 1 / 1.06) && off < 2.5 && off > 0.4) return resizeMiddle(art, spec, density);
   if (off > 1.15 || off < 1 / 1.15) {
     const shaped = await containFit(art, spec, density);
     const k = Math.min(spec.width / width, spec.height / height);
@@ -78,6 +79,23 @@ async function exactFit(art, spec, density) {
   }
   const size = pixels(spec, Math.min(density, Math.max(1, width / spec.width)));
   return { png: await sharp(art).resize({ ...size, fit: 'fill' }).png().toBuffer(), ...size, css: imageCss(spec) };
+}
+
+/** Models rarely hit a button's proportions. Keep both ends as they are and stretch or squeeze only the plain middle. */
+async function resizeMiddle(art, spec, density) {
+  const { width, height } = await sharp(art).metadata();
+  const size = pixels(spec, Math.min(density, Math.max(1, height / spec.height)));
+  const scaled = Math.round((width * size.height) / height);
+  const end = Math.round(Math.min(size.height, size.width * 0.35, scaled * 0.35));
+  const whole = await sharp(art).ensureAlpha().resize({ width: scaled, height: size.height, fit: 'fill' }).png().toBuffer();
+  const part = (left, w) => sharp(whole).extract({ left, top: 0, width: w, height: size.height });
+  const middle = await part(end, scaled - 2 * end).resize({ width: size.width - 2 * end, height: size.height, fit: 'fill' }).png().toBuffer();
+  const png = await sharp({ create: { ...size, channels: 4, background: CLEAR } }).composite([
+    { input: await part(0, end).png().toBuffer(), left: 0, top: 0 },
+    { input: middle, left: end, top: 0 },
+    { input: await part(scaled - end, end).png().toBuffer(), left: size.width - end, top: 0 },
+  ]).png().toBuffer();
+  return { png, ...size, css: imageCss(spec) };
 }
 
 /** Icons, badges, gadgets: centred in the box with nothing cut off. */

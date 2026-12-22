@@ -11,7 +11,7 @@ export const ASSET_TYPES = {
   frame: {
     use: '9-slice border and backing for modals, panels, windows, cards. One image stretches to any size.',
     fit: 'nine_slice', transparent: true,
-    shape: 'a single rectangular panel seen perfectly front-on, centered, filling about 85% of the canvas. The border has the same thickness on all four sides, with straight edges in a uniform, repeatable texture, and four identical corners. The center is completely empty: one flat, solid, uniform color with no texture, no gradient and no vignette',
+    shape: 'a single rectangular panel seen perfectly front-on, centered, filling about 85% of the canvas. The border has the same thickness on all four sides, with four identical corners. All ornament stays inside the corners; between them the sides are straight, plain and uniform, so they can be stretched. The center is completely empty: one flat, solid, uniform color with no texture, no gradient and no vignette',
   },
   button: {
     use: 'An empty button plate; the label is real text placed on top in the design.',
