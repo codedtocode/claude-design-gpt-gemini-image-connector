@@ -1,30 +1,32 @@
 // What ChatGPT and Gemini have in common: open a new chat, type the prompt, wait for one picture, read its bytes.
 import { ConnectionLost, TabGone } from '../browser/cdp.mjs';
+import { keepResponsive } from '../browser/priority.mjs';
 import { UserError } from '../errors.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class SiteProvider {
   /** @param {{label, key, busy: string, reply: string}} site see chatgpt.mjs and gemini.mjs */
-  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700, loadTimeout = 25_000 } = {}) {
-    Object.assign(this, { session, site, timeout, settle, poll, loadTimeout });
+  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700, loadTimeout = 25_000, keep = keepResponsive } = {}) {
+    Object.assign(this, { session, site, timeout, settle, poll, loadTimeout, keep });
   }
 
   async generate({ prompt, ratio, quality, onSent = () => {} }) {
     const { label } = this.site;
     let sent = false;
     try {
-      const tab = await this.session.tab(this.site.key);
-      await this.#ready(tab);
-      await tab.insertText(prompt);
-      await this.#focus(tab, prompt);
-      const model = await this.prepare(tab, { ratio, quality }); // some options only show once there is text
-      await this.#focus(tab, prompt);
-      await tab.press('Enter');
-      sent = true;
-      onSent();
-      const src = await this.#waitForImage(tab);
-      return { ...(await readImage(tab, src)), model };
+      return await this.#withTab(async (tab) => {
+        await this.#ready(tab);
+        await tab.insertText(prompt);
+        await this.#focus(tab, prompt);
+        const model = await this.prepare(tab, { ratio, quality }); // some options only show once there is text
+        await this.#focus(tab, prompt);
+        await tab.press('Enter');
+        sent = true;
+        onSent();
+        const src = await this.#waitForImage(tab);
+        return { ...(await readImage(tab, src)), model };
+      });
     } catch (err) {
       const again = sent ? 'The prompt was already sent, so the image may be in the chat history there.' : 'Nothing was sent. Try again.';
       if (err instanceof TabGone) throw new UserError(`The ${label} window was closed while it was working. ${again}`);
@@ -36,12 +38,27 @@ export class SiteProvider {
   /** One line for check_accounts. */
   async status() {
     try {
-      await this.#ready(await this.session.tab(this.site.key));
+      await this.#withTab((tab) => this.#ready(tab));
       return 'ready';
     } catch (err) {
       if (err instanceof UserError) return err.message;
       if (err instanceof TabGone || err instanceof ConnectionLost) return 'the browser window was closed';
       throw err;
+    }
+  }
+
+  /** Our window for this site, kept responsive during the work even when other programs keep the computer busy. */
+  async #withTab(work) {
+    const tab = await this.session.tab(this.site.key);
+    if (!tab.onSite) { // the process that shows a page is only settled once the window is on the site
+      await tab.goto(`${this.origin}/`);
+      tab.onSite = true;
+    }
+    const release = await this.keep(tab, { log: this.session.log });
+    try {
+      return await work(tab);
+    } finally {
+      release();
     }
   }
 

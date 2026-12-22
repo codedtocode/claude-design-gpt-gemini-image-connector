@@ -8,7 +8,7 @@ import { startFakeSites } from './fake-sites.mjs';
 
 export const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
 export const PROMPT = 'Generate exactly one image: a wooden frame, "brass" corners & no text.';
-export const quick = { settle: 300, timeout: 9000, poll: 150, loadTimeout: 1200 };
+export const quick = { settle: 300, timeout: 9000, poll: 150, loadTimeout: 1200, keep: async () => () => {} };
 
 export async function startFakeBrowser() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdi-edge-'));
