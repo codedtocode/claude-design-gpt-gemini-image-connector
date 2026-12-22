@@ -11,11 +11,13 @@ export class ChatGPT extends SiteProvider {
     this.origin = origin;
   }
 
+  /** @returns {Promise<boolean>} false when the page did not come up */
   async open(tab) {
     await tab.goto(`${this.origin}/`);
     // Only true or false leaves the page: the answer also holds an access token.
     const loggedIn = await tab.evaluate(() => fetch('/api/auth/session').then((r) => r.json()).then((j) => !!j?.user, () => false));
     if (!loggedIn) throw new UserError('ChatGPT is not logged in. The user has to log in at chatgpt.com in Microsoft Edge.');
+    return true;
   }
 
   /** "Thinking" is the only on/off button in the text box area. It stays as it is if that ever changes. */

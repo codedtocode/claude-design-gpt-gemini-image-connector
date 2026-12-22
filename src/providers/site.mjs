@@ -6,8 +6,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class SiteProvider {
   /** @param {{label, key, busy: string, reply: string}} site see chatgpt.mjs and gemini.mjs */
-  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700 } = {}) {
-    Object.assign(this, { session, site, timeout, settle, poll });
+  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700, loadTimeout = 25_000 } = {}) {
+    Object.assign(this, { session, site, timeout, settle, poll, loadTimeout });
   }
 
   async generate({ prompt, ratio, quality, onSent = () => {} }) {
@@ -15,8 +15,9 @@ export class SiteProvider {
     let sent = false;
     try {
       const tab = await this.session.tab(this.site.key);
-      await this.open(tab);
-      await this.#type(tab, prompt);
+      await this.#ready(tab);
+      await tab.insertText(prompt);
+      await this.#focus(tab, prompt);
       const model = await this.prepare(tab, { ratio, quality }); // some options only show once there is text
       await this.#focus(tab, prompt);
       await tab.press('Enter');
@@ -35,7 +36,7 @@ export class SiteProvider {
   /** One line for check_accounts. */
   async status() {
     try {
-      await this.open(await this.session.tab(this.site.key));
+      await this.#ready(await this.session.tab(this.site.key));
       return 'ready';
     } catch (err) {
       if (err instanceof UserError) return err.message;
@@ -44,11 +45,12 @@ export class SiteProvider {
     }
   }
 
-  async #type(tab, prompt) {
-    const focused = await tab.waitFor(focusBox);
-    if (!focused) throw new UserError(`The text box on ${this.site.label} was not found. The website may have changed. Nothing was sent.`);
-    await tab.insertText(prompt);
-    await this.#focus(tab, prompt);
+  /** Opens a new chat with the cursor in the text box. A window that was idle for a while can stall, so it gets a second try. */
+  async #ready(tab) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (await this.open(tab) && await tab.waitFor(focusBox, { timeout: this.loadTimeout })) return;
+    }
+    throw new UserError(`The text box on ${this.site.label} did not appear. The computer may be busy or offline, or the website has changed. Nothing was sent.`);
   }
 
   /** Puts the cursor in the text box and makes sure it holds the prompt, the whole prompt and nothing else. */

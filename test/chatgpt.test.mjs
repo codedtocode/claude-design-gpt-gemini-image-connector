@@ -46,6 +46,15 @@ describe('ChatGPT driver, on a fake site in a blank headless Edge', { skip: !edg
     assert.deepEqual(sites.state.prompts, []);
   });
 
+  test('a page that stalls is loaded once more, and the prompt is still sent only once', async () => {
+    sites.state.stalls = 1;
+    assert.equal((await chatgpt.generate({ prompt: PROMPT })).model, 'ChatGPT');
+    assert.equal(sites.state.prompts.length, 1);
+    sites.state.stalls = 2;
+    await assert.rejects(chatgpt.generate({ prompt: PROMPT }), /text box on ChatGPT did not appear/);
+    assert.equal(sites.state.prompts.length, 1);
+  });
+
   test('gives up after the time limit', async () => {
     sites.state.scenario = 'hang';
     await assert.rejects(new ChatGPT(session, { origin: sites.origin, ...quick, timeout: 1500 }).generate({ prompt: PROMPT }), /did not finish an image/);

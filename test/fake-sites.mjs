@@ -7,7 +7,7 @@ const big = await sharp(smallFrame).resize(600, 600, { kernel: 'nearest' }).png(
 const preview = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#888' } }).png().toBuffer();
 
 export async function startFakeSites() {
-  const state = { loggedIn: true, scenario: 'image', thinking: true, prompts: [], account: 'Conta do Google: Test Person (test@example.com)' };
+  const state = { loggedIn: true, scenario: 'image', stalls: 0, thinking: true, prompts: [], account: 'Conta do Google: Test Person (test@example.com)' };
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
     const send = (type, body) => res.writeHead(200, { 'Content-Type': type }).end(body);
@@ -15,6 +15,7 @@ export async function startFakeSites() {
     if (pathname === '/preview.png') return send('image/png', preview);
     if (pathname === '/final.png') return send('image/png', big);
     if (pathname === '/sent') { let b = ''; req.on('data', (c) => { b += c; }).on('end', () => { state.prompts.push(JSON.parse(b)); send('text/plain', ''); }); return; }
+    if ((pathname === '/' || pathname.startsWith('/u/')) && state.stalls-- > 0) return send('text/html', '<!doctype html><body>still loading');
     if (pathname === '/') return send('text/html', page(state, '', { tools: `<button type="button" aria-pressed="${state.thinking}" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') !== 'true')">Pensar</button>`, busy: '<i data-talvt-turn-state="in_progress"></i>', reply: 'data-response-body="x"' }));
     if (pathname.startsWith('/u/')) return send('text/html', page(state, gemini(state), { tools: state.loggedIn ? geminiTools : '', busy: '<input-area-v2><mat-icon fonticon="stop"></mat-icon></input-area-v2>', reply: 'class="model-response-text"' }));
     return res.writeHead(404).end();

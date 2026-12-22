@@ -15,7 +15,7 @@ export class Gemini extends SiteProvider {
     Object.assign(this, { origin, accountIndex, accountName, modes });
   }
 
-  /** The /image address opens a new chat with the image tool switched on. */
+  /** The /image address opens a new chat with the image tool switched on. @returns {Promise<boolean>} false when the page did not come up */
   async open(tab) {
     if (!this.accountName) throw new UserError('Set gemini.accountName in config.json first. One browser can hold several Google accounts, and the name makes sure the right one is used.');
     await tab.goto(`${this.origin}/u/${this.accountIndex}/image`);
@@ -23,11 +23,13 @@ export class Gemini extends SiteProvider {
       if (document.querySelector('a[href*="accounts.google.com/ServiceLogin"]')) return { loggedOut: true };
       const el = document.querySelector('a[href*="SignOutOptions"], a[aria-label*="@"], button[aria-label*="@"]');
       return el && document.querySelector(box) ? { label: el.getAttribute('aria-label') ?? '' } : null;
-    }, { args: [BOX], timeout: 25_000 });
-    if (!account || account.loggedOut) throw new UserError(`Gemini is not logged in at /u/${this.accountIndex}. The user has to log in at gemini.google.com in Microsoft Edge.`);
+    }, { args: [BOX], timeout: this.loadTimeout });
+    if (!account) return false;
+    if (account.loggedOut) throw new UserError(`Gemini is not logged in at /u/${this.accountIndex}. The user has to log in at gemini.google.com in Microsoft Edge.`);
     if (!account.label.toLowerCase().includes(this.accountName.toLowerCase())) {
       throw new UserError(`Gemini opened a different Google account than "${this.accountName}" at /u/${this.accountIndex}, so nothing was sent. The user has to correct gemini.accountIndex or gemini.accountName in config.json.`);
     }
+    return true;
   }
 
   async prepare(tab, { ratio, quality }) {

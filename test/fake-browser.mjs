@@ -8,7 +8,7 @@ import { startFakeSites } from './fake-sites.mjs';
 
 export const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find((p) => fs.existsSync(p));
 export const PROMPT = 'Generate exactly one image: a wooden frame, "brass" corners & no text.';
-export const quick = { settle: 300, timeout: 9000, poll: 150 };
+export const quick = { settle: 300, timeout: 9000, poll: 150, loadTimeout: 1200 };
 
 export async function startFakeBrowser() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdi-edge-'));
@@ -18,7 +18,7 @@ export async function startFakeBrowser() {
   const session = new BrowserSession({ dataDir });
   return {
     sites, session,
-    reset: () => { Object.assign(sites.state, { loggedIn: true, scenario: 'image', account: 'Conta do Google: Test Person (test@example.com)' }); sites.state.prompts.length = 0; },
+    reset: () => { Object.assign(sites.state, { loggedIn: true, scenario: 'image', stalls: 0, account: 'Conta do Google: Test Person (test@example.com)' }); sites.state.prompts.length = 0; },
     stop: async () => { await session.close(); browser.kill(); sites.close(); },
   };
 }
