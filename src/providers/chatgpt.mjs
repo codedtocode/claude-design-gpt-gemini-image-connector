@@ -20,19 +20,20 @@ export class ChatGPT extends SiteProvider {
     return true;
   }
 
-  /** "Thinking" is the only on/off button in the text box area. It stays as it is if that ever changes. */
+  /** "Thinking" is the only on/off button in the text box area, and it shows a moment after typing. It stays as it is if that ever changes. */
   async prepare(tab, { quality }) {
     const wanted = quality === 'best';
-    const state = () => tab.evaluate((s) => {
-      const found = document.querySelector('[contenteditable=true]')?.closest('form')?.querySelectorAll(s) ?? [];
-      return found.length === 1 ? found[0].getAttribute('aria-pressed') === 'true' : null;
-    }, 'button[aria-pressed]');
-    let on = await state();
-    if (on !== null && on !== wanted) {
-      await tab.click('form button[aria-pressed]');
-      await new Promise((r) => setTimeout(r, 400));
-      on = await state();
-    }
+    const read = (args, timeout) => tab.waitFor(thinking, { args, timeout });
+    const now = await read([], 5000);
+    if (now && now.on !== wanted) await tab.click('form button[aria-pressed]');
+    const on = now && (await read([wanted], 2000) ?? now).on;
     return on ? 'ChatGPT, Thinking' : 'ChatGPT';
   }
+}
+
+/** Runs inside the web page. @returns {{on: boolean}|null} null when there is no such button, or not (yet) in the wanted state */
+function thinking(wanted) {
+  const found = document.querySelector('[contenteditable=true]')?.closest('form')?.querySelectorAll('button[aria-pressed]') ?? [];
+  const on = found[0]?.getAttribute('aria-pressed') === 'true';
+  return found.length === 1 && (wanted ?? on) === on ? { on } : null;
 }

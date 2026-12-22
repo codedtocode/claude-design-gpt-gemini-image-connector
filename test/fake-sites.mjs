@@ -16,7 +16,7 @@ export async function startFakeSites() {
     if (pathname === '/final.png') return send('image/png', big);
     if (pathname === '/sent') { let b = ''; req.on('data', (c) => { b += c; }).on('end', () => { state.prompts.push(JSON.parse(b)); send('text/plain', ''); }); return; }
     if ((pathname === '/' || pathname.startsWith('/u/')) && state.stalls-- > 0) return send('text/html', '<!doctype html><body>still loading');
-    if (pathname === '/') return send('text/html', page(state, '', { tools: `<button type="button" aria-pressed="${state.thinking}" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') !== 'true')">Pensar</button>`, busy: '<i data-talvt-turn-state="in_progress"></i>', reply: 'data-response-body="x"' }));
+    if (pathname === '/') return send('text/html', page(state, '', { tools: `<button type="button" id="late" hidden data-pressed="${state.thinking}" onclick="this.setAttribute('aria-pressed', this.getAttribute('aria-pressed') !== 'true')">Pensar</button>`, busy: '<i data-talvt-turn-state="in_progress"></i>', reply: 'data-response-body="x"' }));
     if (pathname.startsWith('/u/')) return send('text/html', page(state, gemini(state), { tools: state.loggedIn ? geminiTools : '', busy: '<input-area-v2><mat-icon fonticon="stop"></mat-icon></input-area-v2>', reply: 'class="model-response-text"' }));
     return res.writeHead(404).end();
   });
@@ -40,6 +40,8 @@ const page = (state, extra, { tools, busy, reply }) => `<!doctype html><meta cha
 <script>
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 box.addEventListener('input', () => { const o = document.getElementById('options'); if (o) o.hidden = !box.innerText.trim(); });
+// As on the real page: "Pensar" only shows a moment after typing.
+box.addEventListener('input', () => { const b = document.getElementById('late'); if (b?.hidden) setTimeout(() => { b.hidden = false; b.setAttribute('aria-pressed', b.dataset.pressed); }, 400); });
 // As on the real page: choosing an option takes the focus away, and the row folds until the text box is used again.
 document.addEventListener('click', (e) => { if (e.target.closest('gem-menu-item')) { document.activeElement.blur(); options.hidden = true; } });
 box.addEventListener('focus', () => { const o = document.getElementById('options'); if (o && box.innerText.trim()) setTimeout(() => { o.hidden = false; }, 150); });
