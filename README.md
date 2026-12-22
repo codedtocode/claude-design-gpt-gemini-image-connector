@@ -22,6 +22,14 @@ Then ask for a design in a new chat, for example: *"Make a Design of a settings 
 
 The first image after a start makes Edge ask whether to allow access. Click **Allow**. The program only opens and uses its own windows; it never lists or reads your other tabs.
 
+## Matching a look, and changing an image
+
+- **Your own example.** Put a picture into the `references` folder, for example a screenshot of your game, and say *"use my-game.png as the style reference"*. It goes along with every image of that style.
+- **One set.** Claude passes the first finished image along with the next ones, so they look like they belong together. You can also ask for it: *"make the button match the settings frame"*.
+- **Edits.** *"Same frame, but darker wood"* starts from the existing image and keeps the rest. The old version is kept in `design-assets/_old`.
+
+Pictures from these two places are sent to ChatGPT or Gemini when they are used, and nothing else on the computer can be. Metadata such as the camera or location is removed first.
+
 ## Rules it enforces
 
 - One image per request, with a concrete description, a size and a style.
@@ -68,6 +76,7 @@ The current address is always in `state/address.txt`.
 
 - It drives the websites like a person would. If ChatGPT or Gemini change their pages, it may need an update. Their terms may restrict automated use; that is your call.
 - Untick remote debugging in Edge when you are not using it.
+- Edge gives windows in the background the lowest priority, so they freeze when other programs use the whole processor. While an image is being made, the program keeps the one Edge process that shows its own page at normal priority, and puts it back afterwards.
 - Problems are written to `state/server.log`.
 
 ## Development

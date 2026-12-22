@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import sharp from 'sharp';
 import { Gemini } from '../src/providers/gemini.mjs';
+import { smallFrame } from './small-frame.mjs';
 import { PROMPT, edge, quick, startFakeBrowser } from './fake-browser.mjs';
 
 const pixels = async (b) => (await sharp(b).removeAlpha().raw().toBuffer()).toString('base64');
@@ -18,9 +19,9 @@ describe('Gemini driver, on a fake site in a blank headless Edge', { skip: !edge
 
   test('picks mode, shape and size, and reads an image whose address no longer works', async () => {
     sites.state.scenario = 'blob';
-    const r = await gemini.generate({ prompt: PROMPT, ratio: '4:3', quality: 'best' });
+    const r = await gemini.generate({ prompt: PROMPT, picture: smallFrame, ratio: '4:3', quality: 'best' });
     assert.equal(r.model, 'Gemini, Neon, 4:3, 2K');
-    assert.deepEqual(sites.state.prompts, [{ text: PROMPT, chosen: 'Neon 4:3 2K' }]);
+    assert.deepEqual(sites.state.prompts, [{ text: PROMPT, chosen: 'Neon 4:3 2K', pictures: [smallFrame.toString('base64')] }]);
     assert.equal(await pixels(r.data), await pixels(sites.final), 'same pixels');
   });
 

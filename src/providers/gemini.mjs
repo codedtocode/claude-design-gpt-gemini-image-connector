@@ -11,6 +11,8 @@ export class Gemini extends SiteProvider {
       key: 'gemini', label: 'Gemini',
       busy: `${BOX} mat-icon[fonticon="stop"]`,
       reply: 'model-response, .model-response-text',
+      attached: 'uploader-file-preview img',
+      uploading: 'uploader-file-preview [role="progressbar"]',
     }, options);
     Object.assign(this, { origin, accountIndex, accountName, modes });
   }

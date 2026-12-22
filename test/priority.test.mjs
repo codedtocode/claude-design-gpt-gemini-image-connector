@@ -11,7 +11,7 @@ function browser({ alsoGrows = [] } = {}) {
   let mark = 0;
   return {
     levels,
-    tab: { evaluate: async (fn, bytes) => { mark = bytes ?? 0; return true; } },
+    tab: { cdp: async () => ({}), evaluate: async (fn, bytes) => { mark = bytes ?? 0; return true; } },
     options: {
       every: 10,
       list: async () => new Map([...levels.keys()].map((id) => [id, 100 * MB * id + (id === 2 || alsoGrows.includes(id) ? mark : 0)])),
@@ -23,7 +23,7 @@ function browser({ alsoGrows = [] } = {}) {
 
 test('only the process of our own page is raised, kept up and put back', { skip: process.platform !== 'win32' }, async () => {
   const b = browser();
-  const release = await keepResponsive(b.tab, b.options);
+  const release = await keepResponsive(b.tab, 'https://site.test/', b.options);
   assert.deepEqual([...b.levels.values()], [LOW, NORMAL, NORMAL]);
   assert.equal(b.held(), false, 'the memory is given back');
   b.levels.set(2, LOW); // the browser lowers it on a page load
@@ -37,9 +37,9 @@ test('only the process of our own page is raised, kept up and put back', { skip:
 
 test('nothing is touched when it is not clear which process is ours', { skip: process.platform !== 'win32' }, async () => {
   const b = browser({ alsoGrows: [1] });
-  (await keepResponsive(b.tab, b.options))();
+  (await keepResponsive(b.tab, 'https://site.test/', b.options))();
   const lines = [];
-  (await keepResponsive(b.tab, { ...b.options, list: async () => { throw new Error('no list'); }, log: (l) => lines.push(l) }))();
+  (await keepResponsive(b.tab, 'https://site.test/', { ...b.options, list: async () => { throw new Error('no list'); }, log: (l) => lines.push(l) }))();
   assert.deepEqual([...b.levels.values()], [LOW, LOW, NORMAL]);
   assert.deepEqual(lines, ['priority: no list']);
 });

@@ -36,7 +36,7 @@ const geminiTools = `<div id="options" hidden>
 </div>`;
 
 const page = (state, extra, { tools, busy, reply }) => `<!doctype html><meta charset="utf-8"><body>${extra}
-<main id="log"></main><img id="sample"><form><input-area-v2><div id="box" contenteditable="true" style="width:500px;height:80px"></div>${tools}</input-area-v2></form><div id="busy"></div>
+<main id="log"></main><img id="sample"><form><input-area-v2><div id="box" contenteditable="true" style="width:500px;height:80px"></div><div id="attachments"></div>${tools}</input-area-v2></form><div id="busy"></div>
 <script>
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 box.addEventListener('input', () => { const o = document.getElementById('options'); if (o) o.hidden = !box.innerText.trim(); });
@@ -45,12 +45,28 @@ box.addEventListener('input', () => { const b = document.getElementById('late');
 // As on the real page: choosing an option takes the focus away, and the row folds until the text box is used again.
 document.addEventListener('click', (e) => { if (e.target.closest('gem-menu-item')) { document.activeElement.blur(); options.hidden = true; } });
 box.addEventListener('focus', () => { const o = document.getElementById('options'); if (o && box.innerText.trim()) setTimeout(() => { o.hidden = false; }, 150); });
+// As on the real pages: the preview shows late (Gemini) or as a temporary address until the upload is done (ChatGPT).
+const pasted = [];
+box.addEventListener('paste', async (e) => {
+  e.preventDefault();
+  if (${JSON.stringify(state.scenario)} === 'no-attachments') return;
+  const file = e.clipboardData.files[0];
+  if (location.pathname !== '/') await wait(500);
+  attachments.innerHTML = location.pathname === '/' ? '<span class="composer-attachment-surface"><img></span>' : '<uploader-file-preview><img></uploader-file-preview>';
+  const img = attachments.querySelector('img');
+  img.src = URL.createObjectURL(file);
+  await wait(500);
+  const url = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(file); });
+  if (location.pathname === '/') img.src = url;
+  pasted.push(url.split(',')[1]);
+});
 box.addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const text = box.innerText; box.innerText = '';
   const chosen = [...document.querySelectorAll('form button')].map((b) => b.getAttribute('aria-pressed') ?? b.innerText.trim()).join(' ');
-  await fetch('/sent', { method: 'POST', body: JSON.stringify({ text: text.trim(), chosen }) });
+  await fetch('/sent', { method: 'POST', body: JSON.stringify({ text: text.trim(), chosen, ...(pasted.length && { pictures: pasted }) }) });
+  attachments.innerHTML = '';
   busy.innerHTML = ${JSON.stringify(busy)};
   sample.src = '/preview.png?sample'; // a sample picture that loads late must not be taken for the result
   const answer = document.createElement('div');

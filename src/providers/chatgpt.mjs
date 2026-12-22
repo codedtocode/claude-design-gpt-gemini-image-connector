@@ -7,6 +7,8 @@ export class ChatGPT extends SiteProvider {
       key: 'chatgpt', label: 'ChatGPT',
       busy: '[data-talvt-turn-state="in_progress"], [data-testid="stop-button"]',
       reply: '[data-response-body], [data-message-author-role="assistant"]',
+      attached: 'form [class*="composer-attachment-surface"] img',
+      uploading: 'form [class*="composer-attachment-surface"] img[src^="blob:"]', // replaced by the uploaded picture when done
     }, options);
     this.origin = origin;
   }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { BrowserSession } from '../src/browser/session.mjs';
 import { ChatGPT } from '../src/providers/chatgpt.mjs';
+import { smallFrame } from './small-frame.mjs';
 import { PROMPT, edge, quick, startFakeBrowser } from './fake-browser.mjs';
 
 describe('ChatGPT driver, on a fake site in a blank headless Edge', { skip: !edge && 'Microsoft Edge is not installed' }, () => {
@@ -52,6 +53,15 @@ describe('ChatGPT driver, on a fake site in a blank headless Edge', { skip: !edg
     assert.equal(sites.state.prompts.length, 1);
     sites.state.stalls = 2;
     await assert.rejects(chatgpt.generate({ prompt: PROMPT }), /text box on ChatGPT did not appear/);
+    assert.equal(sites.state.prompts.length, 1);
+  });
+
+  test('a picture is attached, fully uploaded, before the prompt is sent', async () => {
+    const r = await chatgpt.generate({ prompt: PROMPT, picture: smallFrame });
+    assert.deepEqual(sites.state.prompts.map((p) => [p.text, p.pictures]), [[PROMPT, [smallFrame.toString('base64')]]]);
+    assert.equal(Buffer.compare(r.data, sites.final), 0, 'the answer, not the attached picture');
+    sites.state.scenario = 'no-attachments';
+    await assert.rejects(chatgpt.generate({ prompt: PROMPT, picture: smallFrame }), /could not be attached in ChatGPT, so nothing was sent/);
     assert.equal(sites.state.prompts.length, 1);
   });
 

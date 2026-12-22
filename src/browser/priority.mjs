@@ -11,13 +11,14 @@ const MARK = 313; // an unusual amount, so no other page is likely to grow by it
 const { PRIORITY_LOW, PRIORITY_NORMAL } = os.constants.priority;
 
 /**
+ * @param {string} url page of our site to load for this; the work can open another one afterwards
  * @returns {Promise<() => void>} call it when the work is done: the process goes back to the priority the browser chose
  */
-export async function keepResponsive(tab, { log = () => {}, list = privateMemory, priority = os, every = 500 } = {}) {
+export async function keepResponsive(tab, url, { log = () => {}, list = privateMemory, priority = os, every = 500 } = {}) {
   if (process.platform !== 'win32') return () => {};
   let pid = null;
   try {
-    pid = await processOf(tab, list);
+    pid = await processOf(tab, url, list);
   } catch (err) {
     log(`priority: ${err.message}`);
   }
@@ -33,17 +34,19 @@ export async function keepResponsive(tab, { log = () => {}, list = privateMemory
   return () => { clearInterval(timer); set(PRIORITY_NORMAL, PRIORITY_LOW); };
 }
 
-/** The page reserves memory for a moment, without using it; its process is the only one that grows by exactly that much. */
-async function processOf(tab, list) {
+/**
+ * The page reserves memory for a moment, without using it, and its process is the only one that grows by so much.
+ * The page is loaded first, because the browser gives a page normal priority only while it loads: a starved page may not answer for minutes.
+ */
+async function processOf(tab, url, list) {
   const before = await list();
+  const { errorText } = await tab.cdp('Page.navigate', { url });
+  if (errorText) throw new Error(errorText);
   await tab.evaluate((bytes) => { window.__cdiMark = new ArrayBuffer(bytes); return true; }, MARK * MB);
-  let after;
-  try {
-    after = await list();
-  } finally {
-    await tab.evaluate(() => delete window.__cdiMark);
-  }
-  const grown = [...after].filter(([id, size]) => before.has(id) && Math.abs(size - before.get(id) - MARK * MB) < 25 * MB);
+  const after = await list();
+  tab.evaluate(() => delete window.__cdiMark).catch(() => {}); // not awaited: it may have to wait for the new priority. The next page load frees it too
+  const growth = ([id, size]) => size - (before.get(id) ?? 0); // the page may have moved to a new process
+  const grown = [...after].filter((p) => growth(p) > (MARK - 15) * MB && growth(p) < (MARK + 600) * MB); // loading the page takes memory as well
   return grown.length === 1 ? grown[0][0] : null;
 }
 
