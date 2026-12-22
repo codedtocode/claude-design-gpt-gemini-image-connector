@@ -1,0 +1,8 @@
+node_modules/
+.secret
+# personal settings (account names) and local state
+config.json
+state/
+spike/logs/
+spike/out/
+design-assets/

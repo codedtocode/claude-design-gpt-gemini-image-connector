@@ -1,0 +1,22 @@
+{
+  "name": "claude-design-images",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local MCP server that lets Claude Design generate UI images through your own ChatGPT and Gemini logins.",
+  "bin": {
+    "claude-design-images": "src/server.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  }
+}
