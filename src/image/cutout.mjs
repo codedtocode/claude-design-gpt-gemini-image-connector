@@ -34,25 +34,33 @@ export async function cutOut(input) {
   }
 
   const dist = new Float32Array(n);
-  for (let p = 0; p < n; p++) dist[p] = Math.hypot(data[p * 3] - key[0], data[p * 3 + 1] - key[1], data[p * 3 + 2] - key[2]);
+  for (let p = 0, i = 0; p < n; p++, i += 3) {
+    const [r, g, b] = [data[i] - key[0], data[i + 1] - key[1], data[i + 2] - key[2]];
+    dist[p] = Math.sqrt(r * r + g * g + b * b); // Math.hypot is many times slower
+  }
 
   const depth = backgroundDepth(dist, w, h);
   const clean = cleanReferences(depth, w, h);
   const out = Buffer.alloc(n * 4);
   for (let p = 0; p < n; p++) {
     if (depth[p] === 0) continue;
+    if (depth[p] > TINT_DEPTH) { // far from the background: keep as it is
+      out[p * 4] = data[p * 3];
+      out[p * 4 + 1] = data[p * 3 + 1];
+      out[p * 4 + 2] = data[p * 3 + 2];
+      out[p * 4 + 3] = 255;
+      continue;
+    }
     let rgb = [data[p * 3], data[p * 3 + 1], data[p * 3 + 2]];
     let a = 1;
-    if (depth[p] <= TINT_DEPTH) {
-      const q = clean[p] >= 0 ? clean[p] : deepest(p, depth, w, h);
-      const art = [data[q * 3], data[q * 3 + 1], data[q * 3 + 2]];
-      if (depth[p] <= SOFT_DEPTH) {
-        // An edge pixel is artwork mixed with background: find the share that is artwork, then undo the mix.
-        a = coverage(rgb, art, key);
-        rgb = a < 0.35 ? art : rgb.map((v, c) => clamp((v - key[c] * (1 - a)) / a));
-      }
-      rgb = limitTint(rgb, art);
+    const q = clean[p] >= 0 ? clean[p] : deepest(p, depth, w, h);
+    const art = [data[q * 3], data[q * 3 + 1], data[q * 3 + 2]];
+    if (depth[p] <= SOFT_DEPTH) {
+      // An edge pixel is artwork mixed with background: find the share that is artwork, then undo the mix.
+      a = coverage(rgb, art, key);
+      rgb = a < 0.35 ? art : rgb.map((v, c) => clamp((v - key[c] * (1 - a)) / a));
     }
+    rgb = limitTint(rgb, art);
     out.set([...rgb.map((v) => Math.round(clamp(v))), Math.round(a * 255)], p * 4);
   }
 
@@ -91,6 +99,7 @@ function backgroundDepth(dist, w, h) {
   const seen = new Uint8Array(n);
   let ring = [];
   const stack = [];
+  const visit = (q) => { if (!seen[q] && dist[q] < SOLID_BG) { seen[q] = 1; stack.push(q); } };
   for (let s = 0; s < n; s++) {
     if (seen[s] || dist[s] >= SOLID_BG) continue;
     const region = [];
@@ -103,14 +112,17 @@ function backgroundDepth(dist, w, h) {
       const x = p % w;
       const y = (p - x) / w;
       if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesEdge = true;
-      for (const q of [x > 0 && p - 1, x < w - 1 && p + 1, y > 0 && p - w, y < h - 1 && p + w]) {
-        if (q === false || seen[q] || dist[q] >= SOLID_BG) continue;
-        seen[q] = 1;
-        stack.push(q);
-      }
+      if (x > 0) visit(p - 1);
+      if (x < w - 1) visit(p + 1);
+      if (y > 0) visit(p - w);
+      if (y < h - 1) visit(p + w);
     }
     if (touchesEdge || region.length >= MIN_HOLE) for (const p of region) { depth[p] = 0; ring.push(p); }
   }
+  ring = ring.filter((p) => { // only the rim of the background has artwork next to it
+    const x = p % w;
+    return depth[p - 1] || depth[p + 1] || depth[p - w] || depth[p + w] || x === 0 || x === w - 1;
+  });
   for (let d = 1; d <= TINT_DEPTH; d++) {
     const next = [];
     for (const p of ring) for (const q of neighbours(p, w, h)) if (depth[q] > d) { depth[q] = d; next.push(q); }
@@ -131,7 +143,11 @@ function* neighbours(p, w, h) {
 function cleanReferences(depth, w, h) {
   const ref = new Int32Array(depth.length).fill(-1);
   let ring = [];
-  for (let p = 0; p < depth.length; p++) if (depth[p] > TINT_DEPTH) { ref[p] = p; ring.push(p); }
+  for (let p = 0; p < depth.length; p++) {
+    if (depth[p] <= TINT_DEPTH) continue;
+    ref[p] = p;
+    if (depth[p - 1] <= TINT_DEPTH || depth[p + 1] <= TINT_DEPTH || depth[p - w] <= TINT_DEPTH || depth[p + w] <= TINT_DEPTH) ring.push(p);
+  }
   for (let step = 0; step < TINT_DEPTH * 2 && ring.length; step++) {
     const next = [];
     for (const p of ring) for (const q of neighbours(p, w, h)) if (depth[q] > 0 && ref[q] < 0) { ref[q] = ref[p]; next.push(q); }

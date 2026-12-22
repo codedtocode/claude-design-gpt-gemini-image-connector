@@ -1,0 +1,12 @@
+{
+  "defaultProvider": "chatgpt",
+  "chatgpt": { "enabled": true, "maxPerDay": 50 },
+  "gemini": {
+    "enabled": true,
+    "maxPerDay": 50,
+    "accountIndex": 0,
+    "accountName": "Name shown on your Google account",
+    "modes": { "standard": "", "best": "" }
+  },
+  "tunnel": { "mode": "quick" }
+}

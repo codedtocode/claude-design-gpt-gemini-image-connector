@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { loadConfig } from '../src/config.mjs';
+import { createHttpServer } from '../src/http.mjs';
+import { buildMcpServer } from '../src/mcp.mjs';
+import { Store } from '../src/store.mjs';
+import { Studio } from '../src/studio.mjs';
+import { smallFrame } from './small-frame.mjs';
+
+const frame = {
+  name: 'settings-frame', type: 'frame', width: 720, height: 480, border: 24, style: 'tavern',
+  subject: 'Dark walnut frame with a thin brass inner trim and brass corner plates; empty centre in deep navy',
+};
+let base;
+let http;
+let client;
+let release = null; // when set, the fake website waits for it
+const logs = [];
+
+before(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdi-'));
+  const store = new Store({ images: path.join(dir, 'images'), state: path.join(dir, 'state') });
+  const config = { ...loadConfig(path.join(dir, 'none')), waitSeconds: 2 };
+  const provider = { generate: async (r) => { r.onSent(); if (release) await release; return { data: smallFrame, mime: 'image/png' }; } };
+  const studio = new Studio({ config, store, providers: { chatgpt: provider, gemini: provider } });
+  const log = (l) => logs.push(l);
+  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
+  await new Promise((r) => http.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${http.address().port}`;
+  client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp/test-secret`)));
+});
+after(async () => { await client.close(); http.close(); http.closeAllConnections(); });
+const call = (name, args = {}) => client.callTool({ name, arguments: args });
+
+test('nothing is reachable without the secret', async () => {
+  for (const p of ['/', '/mcp', '/mcp/', '/mcp/wrong', '/mcp/test-secre', '/images', '/state']) assert.equal((await fetch(base + p, { method: 'POST' })).status, 404, p);
+  assert.equal((await fetch(`${base}/mcp/test-secret`)).status, 405);
+  assert.equal((await fetch(`${base}/mcp/test-secret`, { method: 'POST', body: '{oops' })).status, 400);
+});
+
+test('lists the tools, each with a description', async () => {
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'get_image', 'list_images', 'save_style', 'check_accounts']);
+  for (const t of tools) assert.ok(t.description.length > 60, t.name);
+});
+
+test('from style to finished image, small enough for claude.ai', async () => {
+  assert.match((await call('generate_image', frame)).content[0].text, /no saved style called "tavern"/);
+  await call('save_style', { name: 'tavern', description: 'Hand-painted tavern style with thick dark outlines and warm candle light from the top left' });
+  const r = await call('generate_image', frame);
+  assert.ok(!r.isError, r.content[0].text);
+  assert.match(r.content[0].text, /outputs\/settings-frame\.png/);
+  assert.match(r.content[0].text, /border-image:url\("ASSET_ADDRESS"\)/);
+  assert.equal(r.content[1].mimeType, 'image/png');
+  assert.ok(JSON.stringify(r).length < 150_000, `${JSON.stringify(r).length} characters`);
+  assert.match((await call('list_images')).content[0].text, /settings-frame: frame, 720x480px[\s\S]*tavern: Hand-painted/);
+  assert.equal((await call('get_image', { name: 'settings-frame' })).content[1].type, 'image');
+});
+
+test('a slow image is picked up later with get_image', async () => {
+  let go;
+  release = new Promise((r) => { go = r; });
+  const first = await call('generate_image', { ...frame, name: 'slow-frame' });
+  assert.match(first.content[0].text, /still being made[\s\S]*get_image/);
+  go();
+  release = null;
+  assert.equal((await call('get_image', { name: 'slow-frame' })).content[1].type, 'image');
+});
+
+test('mistakes come back as readable errors', async () => {
+  for (const [args, message] of [[{ ...frame }, /already exists/], [{ ...frame, name: 'x', border: undefined }, /needs "border"/], [{ ...frame, name: '../../x' }, /name/]]) {
+    const r = await call('generate_image', args).catch((e) => ({ isError: true, content: [{ text: e.message }] }));
+    assert.ok(r.isError);
+    assert.match(r.content[0].text, message);
+  }
+  assert.match((await call('get_image', { name: '../state' })).content[0].text, /no image called/);
+});
+
+test('reports accounts and usage', async () => {
+  assert.match((await call('check_accounts')).content[0].text, /chatgpt \(default\): logged in\. Made today: 2 of 50/);
+});
