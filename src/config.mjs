@@ -19,7 +19,7 @@ const schema = z.strictObject({
   }).prefault({}),
   tunnel: z.discriminatedUnion('mode', [
     z.strictObject({ mode: z.literal('quick') }), // free Cloudflare address, only for trying things out: it changes after sleep, a lost connection or a restart
-    z.strictObject({ mode: z.literal('ngrok'), domain: z.string().regex(/^[a-z0-9.-]+\.[a-z]+$/i, 'only the domain, like your-name.ngrok-free.app'), authtoken: z.string().min(20) }), // fixed address of a free ngrok account
+    z.strictObject({ mode: z.literal('ngrok'), domain: z.string().regex(/^[a-z0-9.-]+\.[a-z]+$/i, 'only the domain, like your-name.ngrok-free.dev'), authtoken: z.string().min(20) }), // fixed address of a free ngrok account
     z.strictObject({ mode: z.literal('command'), command: z.array(z.string()).min(1), url: z.url() }), // any other tunnel program with a fixed address
     z.strictObject({ mode: z.literal('none') }),
   ]).default({ mode: 'quick' }),

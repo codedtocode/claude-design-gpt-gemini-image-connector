@@ -50,12 +50,12 @@ claude.ai reaches this program through a tunnel. There are two ways:
 
 **Permanent address (recommended), with a free ngrok account.** You add the connector in claude.ai once.
 
-1. Sign up at [ngrok.com](https://ngrok.com). The free plan needs no credit card and includes one fixed domain, 1 GB of traffic and 20,000 requests a month.
-2. Copy your authtoken from [dashboard.ngrok.com/get-started/your-authtoken](https://dashboard.ngrok.com/get-started/your-authtoken) and your domain (it ends in `.ngrok-free.app` or `.ngrok-free.dev`) from the Domains page.
+1. Sign up at [ngrok.com](https://ngrok.com). The free plan includes 1 GB of traffic and 20,000 requests a month, and one fixed domain that ngrok picks for you.
+2. Copy that domain from [dashboard.ngrok.com/domains](https://dashboard.ngrok.com/domains) (it ends in `.ngrok-free.dev` or `.ngrok-free.app`) and your authtoken from [dashboard.ngrok.com/get-started/your-authtoken](https://dashboard.ngrok.com/get-started/your-authtoken).
 3. Put both in `config.json` and restart the program:
 
 ```json
-"tunnel": { "mode": "ngrok", "domain": "your-name.ngrok-free.app", "authtoken": "..." }
+"tunnel": { "mode": "ngrok", "domain": "your-name.ngrok-free.dev", "authtoken": "..." }
 ```
 
 **Temporary address, no account (`"mode": "quick"`, the default).** A free Cloudflare quick tunnel. It survives a restart of the program, but its address **changes whenever the computer sleeps, restarts or loses its connection for a while**. The program notices, opens a new one and prints it; you then have to replace the connector in claude.ai.
