@@ -1,8 +1,9 @@
 import { UserError } from '../errors.mjs';
-import { SiteProvider } from './site.mjs';
+import { SiteProvider, focusBox } from './site.mjs';
 
 const MODE_BUTTON = '[data-test-id="bard-mode-menu-button"]';
 const BOX = 'input-area-v2';
+const SETTLE = 400; // the page ignores clicks while its row or menu is still sliding open
 
 export class Gemini extends SiteProvider {
   constructor(session, { origin = 'https://gemini.google.com', accountIndex = 0, accountName = '', modes = {}, ...options } = {}) {
@@ -35,7 +36,8 @@ export class Gemini extends SiteProvider {
     // Shape and size are a bonus: the prompt states the shape too, so a missing menu does not stop the image.
     const shape = await this.#choose(tab, `${BOX} mat-icon[fonticon="aspect_ratio"]`, ratio);
     const size = await this.#choose(tab, `${BOX} mat-icon[fonticon="high_quality"]`, quality === 'best' ? '2K' : '1K');
-    const current = await tab.evaluate((s) => document.querySelector(s)?.innerText.replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim(), MODE_BUTTON);
+    await tab.evaluate(focusBox);
+    const current = await tab.waitFor((s) => document.querySelector(s)?.innerText.replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim(), { args: [MODE_BUTTON], timeout: 2000 });
     return ['Gemini', current, shape && ratio, size && (quality === 'best' ? '2K' : '1K')].filter(Boolean).join(', ');
   }
 
@@ -45,16 +47,26 @@ export class Gemini extends SiteProvider {
     }
   }
 
-  /** Opens the menu behind a button and picks the entry with this name. */
+  /** Opens the menu behind a button, picks the entry with this name and checks that the button shows it. */
   async #choose(tab, button, wanted) {
-    const opened = await tab.waitFor(markButton, { args: [button], timeout: 3000 });
-    if (!opened) return false;
-    await tab.click('[data-cdi-button]');
-    const found = await tab.waitFor(markOption, { args: [wanted], timeout: 3000 });
-    if (found) await tab.click('[data-cdi-option]');
-    else await tab.press('Escape');
-    await new Promise((r) => setTimeout(r, 500)); // menus close with an animation and would catch the next click
-    return !!found;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await tab.evaluate(focusBox); // the row with these buttons folds away while the text box is not in use
+      await tab.pause(SETTLE);
+      if (!(await tab.waitFor(markButton, { args: [button], timeout: 3000 }))) continue;
+      await tab.click('[data-cdi-button]');
+      let option = await tab.waitFor(markOption, { args: [wanted], timeout: 3000 });
+      if (option) {
+        await tab.pause(SETTLE);
+        option = await tab.evaluate(markOption, wanted); // the page may have redrawn the menu meanwhile
+      }
+      if (option) await tab.click('[data-cdi-option]');
+      else await tab.press('Escape');
+      await tab.waitFor(() => ![...document.querySelectorAll('[role=menuitemradio]')].some((e) => e.getBoundingClientRect().width), { timeout: 2000 });
+      if (!option) return false;
+      await tab.evaluate(focusBox);
+      if (await tab.waitFor(shows, { args: [BOX, option], timeout: 2000 })) return true;
+    }
+    return false;
   }
 }
 
@@ -80,5 +92,12 @@ function markOption(wanted) {
   };
   const option = [...document.querySelectorAll('[role=menuitemradio]')].find((e) => e.getBoundingClientRect().width && !e.querySelector('mat-icon[fonticon="lock"]') && named(e));
   option?.setAttribute('data-cdi-option', '');
-  return !!option;
+  return option ? { name: plain(wanted), icon: option.querySelector('mat-icon:not([fonticon="check"])')?.getAttribute('fonticon') ?? null } : null;
+}
+
+/** After a choice the button carries the name of the entry or its icon. */
+function shows(box, { name, icon }) {
+  const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f\uE000-\uF8FF]/g, '').trim().toLowerCase();
+  return [...document.querySelectorAll(`${box} button`)].filter((b) => b.getBoundingClientRect().width)
+    .some((b) => plain(b.innerText).startsWith(name) || (icon && b.querySelector(`mat-icon[fonticon="${icon}"]`)));
 }

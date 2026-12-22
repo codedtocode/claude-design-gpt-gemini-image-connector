@@ -106,19 +106,17 @@ class Tab {
     await this.waitFor(() => document.readyState === 'complete', { timeout: 30_000 });
   }
 
-  /** Clicks the middle of the first match with a real mouse event. */
-  async click(selector) {
-    const at = await this.evaluate((s) => {
+  /** Clicks inside the page. Real mouse events can hang for a long time while the window is behind others. */
+  click(selector) {
+    return this.evaluate((s) => {
       const el = document.querySelector(s);
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center' });
-      const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      el?.click();
+      return !!el;
     }, selector);
-    if (!at) return false;
-    await this.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-    for (const type of ['mousePressed', 'mouseReleased']) await this.cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-    return true;
+  }
+
+  pause(ms) {
+    return sleep(ms);
   }
 
   insertText(text) {

@@ -18,12 +18,11 @@ export class SiteProvider {
       await this.open(tab);
       await this.#type(tab, prompt);
       const model = await this.prepare(tab, { ratio, quality }); // some options only show once there is text
-      const before = await tab.evaluate(largeImages);
       await this.#focus(tab, prompt);
       await tab.press('Enter');
       sent = true;
       onSent();
-      const src = await this.#waitForImage(tab, before);
+      const src = await this.#waitForImage(tab);
       return { ...(await readImage(tab, src)), model };
     } catch (err) {
       const again = sent ? 'The prompt was already sent, so the image may be in the chat history there.' : 'Nothing was sent. Try again.';
@@ -63,14 +62,14 @@ export class SiteProvider {
     await sleep(300);
   }
 
-  async #waitForImage(tab, before) {
+  async #waitForImage(tab) {
     const { label, busy, reply } = this.site;
     const end = Date.now() + this.timeout;
     let last = '';
     let since = Date.now();
     while (Date.now() < end) {
       await sleep(this.poll);
-      const s = await tab.evaluate(pageState, { busy, reply, before });
+      const s = await tab.evaluate(pageState, { busy, reply });
       // Previews change their address or keep loading while the picture is being made: wait until all is quiet.
       const seen = `${s.busy}|${s.images.join()}|${s.text.length}`;
       if (seen !== last) { last = seen; since = Date.now(); }
@@ -87,19 +86,17 @@ export class SiteProvider {
 
 // ---- These functions run inside the web page ----
 
-function focusBox() {
+export function focusBox() {
   const box = [...document.querySelectorAll('[contenteditable=true]')].find((e) => e.getBoundingClientRect().width > 100);
   box?.focus();
   return !!box?.contains(document.activeElement);
 }
 
-function largeImages() {
-  return [...document.querySelectorAll('img')].filter((i) => i.naturalWidth >= 512 && i.naturalHeight >= 256).map((i) => i.src);
-}
-
-function pageState({ busy, reply, before }) {
-  const images = [...document.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth >= 512 && i.naturalHeight >= 256 && !before.includes(i.src)).map((i) => i.src);
-  const text = [...document.querySelectorAll(reply)].at(-1)?.innerText.replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim() ?? '';
+/** Only pictures inside the reply count: Gemini's start page is full of large sample pictures. */
+function pageState({ busy, reply }) {
+  const replies = [...document.querySelectorAll(reply)];
+  const images = replies.flatMap((r) => [...r.querySelectorAll('img')]).filter((i) => i.complete && i.naturalWidth >= 512 && i.naturalHeight >= 256).map((i) => i.src);
+  const text = replies.at(-1)?.innerText.replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim() ?? '';
   return { images: [...new Set(images)], text, busy: !!document.querySelector(busy) };
 }
 
