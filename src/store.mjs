@@ -43,8 +43,19 @@ export class Store {
     return { ...info, dir, data: fs.readFileSync(path.join(dir, info.file)) };
   }
 
+  names() {
+    return fs.readdirSync(this.images).filter((n) => this.has(n));
+  }
+
+  /** The image as the website made it. */
+  original(name) {
+    const dir = path.join(this.images, name);
+    const info = readJson(path.join(dir, 'info.json'));
+    return { data: fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.startsWith('original.')))), transparent: !!info.key };
+  }
+
   list() {
-    return fs.readdirSync(this.images).filter((n) => this.has(n))
+    return this.names()
       .map((n) => readJson(path.join(this.images, n, 'info.json')))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -58,12 +69,14 @@ export class Store {
     return file;
   }
 
+  /** @returns {Record<string, {description: string, reference?: string}>} */
   styles() {
-    return readJson(path.join(this.state, 'styles.json'), {});
+    const saved = readJson(path.join(this.state, 'styles.json'), {});
+    return Object.fromEntries(Object.entries(saved).map(([n, s]) => [n, typeof s === 'string' ? { description: s } : s])); // older files hold only the text
   }
 
-  saveStyle(name, description) {
-    writeJson(path.join(this.state, 'styles.json'), { ...this.styles(), [name]: description });
+  saveStyle(name, style) {
+    writeJson(path.join(this.state, 'styles.json'), { ...this.styles(), [name]: style });
   }
 
   usedToday(provider) {

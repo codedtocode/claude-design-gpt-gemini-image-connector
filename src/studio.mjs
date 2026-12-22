@@ -2,24 +2,39 @@
 import { randomBytes } from 'node:crypto';
 import { UserError } from './errors.mjs';
 import { finish } from './image/finish.mjs';
-import { buildPrompt, buildSpec } from './spec.mjs';
+import { buildEdit, buildPrompt, buildSpec } from './spec.mjs';
 
+const clip = (s) => s.slice(-1500);
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 export class Studio {
-  /** @param {{config, store, providers: Record<string, {generate(request): Promise<{data: Buffer, mime: string, model?: string}>}>, log?}} parts */
-  constructor({ config, store, providers, log = () => {} }) {
-    Object.assign(this, { config, store, providers, log });
+  /** @param {{config, store, references, providers: Record<string, {generate(request): Promise<{data: Buffer, mime: string, model?: string}>}>, log?}} parts */
+  constructor({ config, store, references, providers, log = () => {} }) {
+    Object.assign(this, { config, store, references, providers, log });
     this.jobs = new Map();
     this.last = Promise.resolve();
   }
 
   /** Checks everything that can be checked now and queues the job. Nothing has been sent when this throws. */
   start(input) {
-    const running = [...this.jobs.values()].find((j) => j.name === input.name && (j.status === 'queued' || j.status === 'running'));
-    if (running) return running; // the same call arriving twice must not make two images
+    return this.#running(input.name) ?? this.#queue(buildSpec(input, this.store.styles()), input);
+  }
 
-    const spec = buildSpec(input, this.store.styles());
+  /** Changes an image made earlier. @param {object} input see editInput in spec.mjs */
+  edit(input) {
+    const running = this.#running(input.save_as ?? input.name);
+    if (running) return running;
+    if (!this.store.names().includes(input.name)) throw new UserError(`There is no image called "${input.name}" to change. Use list_images to see what exists.`);
+    return this.#queue(buildEdit(input, this.store.get(input.name)), { ...input, replace: !input.save_as || input.save_as === input.name });
+  }
+
+  /** The same call arriving twice must not make two images. */
+  #running(name) {
+    return [...this.jobs.values()].find((j) => j.name === name && (j.status === 'queued' || j.status === 'running'));
+  }
+
+  #queue(spec, input) {
+    if (spec.reference) this.references.check(spec.reference);
     const provider = input.provider ?? this.config.defaultProvider;
     const settings = this.config[provider];
     if (!settings.enabled) throw new UserError(`${provider} is turned off in config.json.`);
@@ -44,8 +59,9 @@ export class Studio {
     this.log(`${job.id} ${job.provider} ${spec.type} "${spec.name}" started`);
     try {
       const prompt = buildPrompt(spec);
+      const picture = spec.editOf ? await this.references.edit(spec.editOf) : spec.reference ? await this.references.style(spec.reference) : null;
       const result = await this.providers[job.provider].generate({
-        prompt, ratio: spec.ratio, quality: spec.quality,
+        prompt, picture, ratio: spec.ratio, quality: spec.quality,
         onSent: () => this.store.countUse(job.provider), // it counts against the plan from here on, even if a later step fails
       });
       let finished;
@@ -59,7 +75,8 @@ export class Studio {
       this.store.save(spec.name, {
         original: result.data, originalExt: EXT[result.mime] ?? 'png', finished,
         meta: {
-          type: spec.type, provider: job.provider, model: result.model, width: spec.width, height: spec.height, border: spec.border,
+          type: spec.type, subject: spec.change ? clip(`${spec.subject} Changed: ${spec.change}`) : spec.subject, style: spec.style, ratio: spec.ratio, key: spec.key,
+          reference: spec.reference, editOf: spec.editOf, provider: job.provider, model: result.model, width: spec.width, height: spec.height, border: spec.border,
           pixels: `${finished.width}x${finished.height}`, css: finished.css, notes: finished.notes, warnings: finished.warnings, prompt,
         },
       });

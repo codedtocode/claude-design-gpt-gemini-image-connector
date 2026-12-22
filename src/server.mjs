@@ -10,6 +10,7 @@ import { createHttpServer } from './http.mjs';
 import { buildMcpServer } from './mcp.mjs';
 import { ChatGPT } from './providers/chatgpt.mjs';
 import { Gemini } from './providers/gemini.mjs';
+import { References } from './reference.mjs';
 import { Store } from './store.mjs';
 import { Studio } from './studio.mjs';
 import { Tunnel } from './tunnel.mjs';
@@ -19,6 +20,7 @@ const stateDir = path.join(ROOT, 'state');
 async function main() {
   const config = loadConfig();
   const store = new Store({ images: path.join(ROOT, 'design-assets'), state: stateDir });
+  const references = new References({ folder: path.join(ROOT, 'references'), store });
   const secret = readSecret();
   const logFile = path.join(stateDir, 'server.log');
   const log = (line) => {
@@ -29,7 +31,7 @@ async function main() {
 
   const session = new BrowserSession({ dataDir: config.browserData, log });
   const providers = { chatgpt: new ChatGPT(session), gemini: new Gemini(session, config.gemini) };
-  const studio = new Studio({ config, store, providers, log });
+  const studio = new Studio({ config, store, references, providers, log });
   // One after the other and in line with the image jobs, because both use the same windows.
   const checkAccounts = () => {
     const check = studio.last.then(async () => ({
@@ -40,7 +42,7 @@ async function main() {
     return check;
   };
 
-  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, config, checkAccounts, log }) });
+  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, references, config, checkAccounts, log }) });
   await new Promise((resolve, reject) => {
     server.once('error', (err) => reject(err.code === 'EADDRINUSE' ? new UserError(`Port ${config.port} is in use. Is the connector already running? Otherwise set another "port" in config.json.`) : err));
     server.listen(config.port, '127.0.0.1', resolve);

@@ -4,5 +4,6 @@ node_modules/
 config.json
 state/
 design-assets/
+references/
 # throwaway experiments and private notes
 spike/

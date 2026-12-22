@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { loadConfig } from '../src/config.mjs';
 import { createHttpServer } from '../src/http.mjs';
 import { buildMcpServer } from '../src/mcp.mjs';
+import { References } from '../src/reference.mjs';
 import { Store } from '../src/store.mjs';
 import { Studio } from '../src/studio.mjs';
 import { smallFrame } from './small-frame.mjs';
@@ -27,9 +28,10 @@ before(async () => {
   const store = new Store({ images: path.join(dir, 'images'), state: path.join(dir, 'state') });
   const config = { ...loadConfig(path.join(dir, 'none')), waitSeconds: 2 };
   const provider = { generate: async (r) => { r.onSent(); if (release) await release; return { data: smallFrame, mime: 'image/png' }; } };
-  const studio = new Studio({ config, store, providers: { chatgpt: provider, gemini: provider } });
+  const references = new References({ folder: path.join(dir, 'references'), store });
+  const studio = new Studio({ config, store, references, providers: { chatgpt: provider, gemini: provider } });
   const log = (l) => logs.push(l);
-  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
+  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, references, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${http.address().port}`;
   client = new Client({ name: 'test', version: '1' });
@@ -46,7 +48,7 @@ test('nothing is reachable without the secret', async () => {
 
 test('lists the tools, each with a description', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'get_image', 'list_images', 'save_style', 'check_accounts']);
+  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'edit_image', 'get_image', 'list_images', 'save_style', 'check_accounts']);
   for (const t of tools) assert.ok(t.description.length > 60, t.name);
 });
 

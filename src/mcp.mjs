@@ -2,12 +2,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { UserError } from './errors.mjs';
-import { imageInput } from './spec.mjs';
+import { editInput, imageInput } from './spec.mjs';
 
 const WORKFLOW =
   'Makes real raster images for a design with the ChatGPT or Gemini login on the user\'s computer. ' +
   'Use it whenever a design needs artwork (panel frames, buttons, icons, badges, backgrounds, textures, illustrations). Never imitate such artwork with SVG, CSS drawings or emoji. ' +
-  'Rules: one image per call; the same style for every image of a design; no text inside images, put real text on top; ' +
+  'Rules: one image per call; the same style for every image of a design, and the first finished image as "reference" for the others; to change an image use edit_image; no text inside images, put real text on top; ' +
   'no separate hover, pressed or disabled versions, use CSS filter (brightness, saturate) on the same image; plain shapes, flat fills and simple lines stay CSS. ' +
   'Each image takes one to two minutes and uses the user\'s own plan, so plan the list first and ask before making more than 6.';
 
@@ -35,7 +35,7 @@ function delivered(img) {
 const say = (text) => ({ content: [{ type: 'text', text }] });
 const problem = (text) => ({ isError: true, content: [{ type: 'text', text }] });
 
-export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
+export function buildMcpServer({ studio, store, references, config, checkAccounts, log }) {
   const server = new McpServer({ name: 'claude-design-images', title: 'Design images', version: '0.1.0' }, { instructions: WORKFLOW });
 
   /** Expected problems go to Claude as readable text; anything else is logged and kept short. */
@@ -52,7 +52,7 @@ export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
   const outcome = (job) => {
     if (job.status === 'done') return delivered(store.get(job.name));
     if (job.status === 'failed') return problem(`"${job.name}" was not made: ${job.error}`);
-    return say(`"${job.name}" is still being made (${job.status}). Call get_image with name "${job.name}" to wait for it. Do not call generate_image again for it.`);
+    return say(`"${job.name}" is still being made (${job.status}). Call get_image with name "${job.name}" to wait for it. Do not ask for it again with generate_image or edit_image.`);
   };
 
   server.registerTool('generate_image', {
@@ -61,6 +61,13 @@ export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
     inputSchema: imageInput,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, guarded(async (input) => outcome(await studio.wait(studio.start(input)))));
+
+  server.registerTool('edit_image', {
+    title: 'Edit image',
+    description: 'Changes one thing about an image made earlier (colour, material, an ornament) and keeps the rest. Use it when the user likes an image but wants something different about it. For a different object or shape, use generate_image. Takes as long as a new image and uses the user\'s own plan. Upload the result again: the design still shows the old one.',
+    inputSchema: editInput,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, guarded(async (input) => outcome(await studio.wait(studio.edit(input)))));
 
   server.registerTool('get_image', {
     title: 'Get image',
@@ -76,14 +83,15 @@ export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
   }));
 
   server.registerTool('list_images', {
-    title: 'List images and styles',
-    description: 'Lists the images made so far and the saved styles. Check it before starting a design, to reuse what exists.',
+    title: 'List images, styles and references',
+    description: 'Lists the images made so far, the saved styles and the pictures in the user\'s references folder. Check it before starting a design, to reuse what exists.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, guarded(async () => {
     const images = store.list().slice(0, 60).map((i) => `- ${i.name}: ${i.type}, ${i.width}x${i.height}px, ${i.provider}, ${i.createdAt.slice(0, 10)}`);
-    const styles = Object.entries(store.styles()).map(([n, d]) => `- ${n}: ${d}`);
-    return say(`Images:\n${images.join('\n') || '(none yet)'}\n\nSaved styles:\n${styles.join('\n') || '(none yet)'}`);
+    const styles = Object.entries(store.styles()).map(([n, s]) => `- ${n}: ${s.description}${s.reference ? ` (with picture: ${s.reference})` : ''}`);
+    const files = references.files().map((f) => `- ${f}`);
+    return say(`Images:\n${images.join('\n') || '(none yet)'}\n\nSaved styles:\n${styles.join('\n') || '(none yet)'}\n\nReference pictures from the user:\n${files.join('\n') || `(none; the user can put some into ${references.folder})`}`);
   }));
 
   server.registerTool('save_style', {
@@ -92,10 +100,12 @@ export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
     inputSchema: {
       name: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(48).describe('Short name in kebab-case, e.g. "tavern-fantasy".'),
       description: z.string().min(40).max(500).describe('Rendering technique, outline, shading, light direction, palette with hex values, mood. No subject.'),
+      reference: z.string().max(120).optional().describe('A picture that shows this style: a file from the user\'s references folder or the name of an image made earlier. It goes along with every image that uses the style.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, guarded(async ({ name, description }) => {
-    store.saveStyle(name, description.replace(/\s+/g, ' ').trim());
+  }, guarded(async ({ name, description, reference }) => {
+    if (reference) references.check(reference);
+    store.saveStyle(name, { description: description.replace(/\s+/g, ' ').trim(), reference });
     return say(`Saved. Pass "${name}" as "style" in generate_image.`);
   }));
 

@@ -72,7 +72,19 @@ export const imageInput = {
   border: z.number().int().min(4).max(120).optional().describe('Frames only, required there: thickness of the straight sides in CSS pixels, usually 12 to 40.'),
   provider: z.enum(['chatgpt', 'gemini']).optional().describe("Leave out to use the user's default. Set it only if the user asks for ChatGPT or Gemini."),
   quality: z.enum(['standard', 'best']).optional().describe('"best" uses the slower, stronger mode. Default: standard.'),
-  replace: z.boolean().optional().describe('Set to true only to make a new version of an image that already exists under this name.'),
+  reference: z.string().max(120).optional().describe(
+    'A picture whose look this image must match: the name of an image made earlier, or a file from the user\'s references folder (see list_images). ' +
+    'After the first image of a design, pass its name here for all the others, so they look like one set. Leave out to use the picture saved with the style, if any.'),
+  replace: z.boolean().optional().describe('Set to true only to draw a new version from scratch under a name that exists. To change something about an image, use edit_image.'),
+};
+
+/** Input of the edit_image tool. */
+export const editInput = {
+  name: z.string().max(48).describe('The image to change, by its name.'),
+  change: z.string().min(10).max(500).describe('What becomes different, in concrete visual terms, and only that. Good: "The wood is darker, almost black walnut, and the rivets are silver". Bad: "make it better".'),
+  save_as: imageInput.name.optional().describe('Name for the result, to keep both. Leave out to replace the image; the old version is kept on the user\'s computer.'),
+  provider: imageInput.provider,
+  quality: imageInput.quality,
 };
 
 const TEXT_WANTED = /\b(text|lettering|caption|saying|says|reads ["'“]|written|texto|escrito|escrita|legenda)(?!\p{L})/iu;
@@ -82,25 +94,43 @@ const SEVERAL = /\b(set|sheet|collection|pack|series|grid|sprite ?sheet|variatio
 /** Checks the rules that a schema cannot express and fills in the defaults. */
 export function buildSpec(input, styles = {}) {
   const type = ASSET_TYPES[input.type];
-  const saved = Object.hasOwn(styles, input.style) ? styles[input.style] : null;
+  const found = Object.hasOwn(styles, input.style) ? styles[input.style] : null;
+  const saved = found?.description;
   if (!saved && input.style.length < 25) {
     const known = Object.keys(styles);
     throw new UserError(`There is no saved style called "${input.style}"${known.length ? ` (saved: ${known.join(', ')})` : ''}, and it is too short to be a description. Describe rendering technique, outline, shading, light direction, palette and mood.`);
   }
   if (input.type === 'frame' && !input.border) throw new UserError('A frame needs "border": the thickness of its straight sides in CSS pixels, usually 12 to 40.');
-  if (SEVERAL.test(input.subject)) throw new UserError('One image per call. Describe a single object, then call generate_image again for the next one.');
-  if (TEXT_WANTED.test(input.subject.replace(TEXT_REFUSED, ''))) throw new UserError('Images must not contain text: image models misspell it and it cannot be edited or translated. Put the words in the design as real text on top of the image, and leave them out of "subject".');
+  checkWords(input.subject, 'subject');
   const style = clean(saved ?? input.style);
   return {
     name: input.name, type: input.type, subject: clean(input.subject), style,
     width: input.width, height: input.height, border: input.type === 'frame' ? input.border : undefined,
     quality: input.quality ?? 'standard', fit: type.fit, transparent: type.transparent,
     ratio: nearestRatio(input), key: type.transparent ? keyColour(`${input.subject} ${style}`) : null,
+    reference: input.reference ?? found?.reference,
   };
+}
+
+/** An edit keeps everything about the image except what is asked for. @param {object} image its saved info */
+export function buildEdit(input, image) {
+  checkWords(input.change, 'change');
+  const { type, subject, style, width, height, border, ratio, key } = image;
+  return {
+    name: input.save_as ?? input.name, type, subject, style, width, height, border, ratio, key,
+    quality: input.quality ?? 'standard', fit: ASSET_TYPES[type].fit, transparent: ASSET_TYPES[type].transparent,
+    editOf: input.name, change: clean(input.change),
+  };
+}
+
+function checkWords(text, field) {
+  if (SEVERAL.test(text)) throw new UserError('One image per call. Describe a single object, then call the tool again for the next one.');
+  if (TEXT_WANTED.test(text.replace(TEXT_REFUSED, ''))) throw new UserError(`Images must not contain text: image models misspell it and it cannot be edited or translated. Put the words in the design as real text on top of the image, and leave them out of "${field}".`);
 }
 
 /** One paragraph on purpose: the websites' text boxes treat line breaks differently. */
 export function buildPrompt(spec) {
+  if (spec.editOf) return editPrompt(spec);
   const [w, h] = spec.ratio.split(':');
   const canvas = w === h ? 'square 1:1' : `${Number(w) > Number(h) ? 'landscape' : 'portrait'} ${spec.ratio}`;
   const proportion = spec.type === 'frame' || spec.type === 'button' || spec.type === 'divider'
@@ -114,9 +144,23 @@ export function buildPrompt(spec) {
     `Composition: ${ASSET_TYPES[spec.type].shape}.${proportion}`,
     `Subject: ${end(spec.subject)}`,
     `Style: ${end(spec.style)}`,
+    spec.reference && 'The attached picture is only a style reference. Match its drawing technique, outlines, materials, colors, light and level of detail, as if one artist had made both for the same set. Do not copy its object, its shape, its layout, its background or any text in it.',
     background,
-    'No text, no letters, no numbers, no watermark, no signature, no mockup scene, no extra objects.',
-  ].join(' ');
+    NOTHING_ELSE,
+  ].filter(Boolean).join(' ');
+}
+
+const NOTHING_ELSE = 'No text, no letters, no numbers, no watermark, no signature, no mockup scene, no extra objects.';
+
+function editPrompt({ change, key, type }) {
+  return [
+    'Edit the attached picture and return exactly one image, no variations.',
+    `Change only this: ${end(change)}`,
+    'Keep everything else as it is: the same object, silhouette, proportions, position and size on the canvas, the same drawing style, outlines and light, and the same canvas shape.',
+    type === 'frame' && 'The four sides stay straight, plain and equally thick, the four corners stay identical, and the center stays one flat, solid color.',
+    key && `The background around the object stays completely flat, solid, pure ${key.name} ${key.hex} up to all four edges, with no gradient, shadow or glow on it, and the object itself contains no ${key.name}.`,
+    NOTHING_ELSE,
+  ].filter(Boolean).join(' ');
 }
 
 const RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];

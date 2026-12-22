@@ -42,7 +42,7 @@ test('refuses what the rules forbid, and says what to do', () => {
 });
 
 test('a saved style is used in full', () => {
-  const spec = buildSpec({ ...frame, style: 'tavern' }, { tavern: 'Hand-painted tavern style with thick outlines and warm candle light' });
+  const spec = buildSpec({ ...frame, style: 'tavern' }, { tavern: { description: 'Hand-painted tavern style with thick outlines and warm candle light' } });
   assert.match(buildPrompt(spec), /Style: Hand-painted tavern style/);
   assert.throws(() => buildSpec({ ...frame, style: 'constructor' }), /no saved style/);
 });
