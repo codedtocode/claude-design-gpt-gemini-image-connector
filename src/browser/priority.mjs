@@ -7,53 +7,50 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const MB = 1024 * 1024;
-const MARK = 313; // an unusual amount, so no other page is likely to grow by it at the same moment
+const MARK = 313; // more than any other page is likely to grow within these few seconds
 const { PRIORITY_LOW, PRIORITY_NORMAL } = os.constants.priority;
 
 /**
- * @param {string} url page of our site to load for this; the work can open another one afterwards
- * @returns {Promise<() => void>} call it when the work is done: the process goes back to the priority the browser chose
+ * Finds the process that shows a NEW window of ours: while its first page loads, that page reserves memory without using
+ * it, and only its process grows by so much. (An open page would not do: loading another one frees memory. And it may
+ * not even answer, because the browser gives background pages normal priority only while they load.)
+ * @returns {Promise<number|null>} null when it is not clear which one it is
  */
-export async function keepResponsive(tab, url, { log = () => {}, list = privateMemory, priority = os, every = 500 } = {}) {
-  if (process.platform !== 'win32') return () => {};
-  let pid = null;
-  try {
-    pid = await processOf(tab, url, list);
-  } catch (err) {
-    log(`priority: ${err.message}`);
-  }
-  if (!pid) return () => {}; // not sure which process it is: touch nothing
-  const set = (from, to) => {
-    try {
-      if (priority.getPriority(pid) === from) priority.setPriority(pid, to);
-    } catch { clearInterval(timer); } // the process is gone
-  };
-  const timer = setInterval(() => set(PRIORITY_LOW, PRIORITY_NORMAL), every); // the browser lowers it again on every page load
-  timer.unref();
-  set(PRIORITY_LOW, PRIORITY_NORMAL);
-  return () => { clearInterval(timer); set(PRIORITY_NORMAL, PRIORITY_LOW); };
-}
-
-/**
- * The page reserves memory for a moment, without using it, and its process is the only one that grows by so much.
- * The page is loaded first, because the browser gives a page normal priority only while it loads: a starved page may not answer for minutes.
- */
-async function processOf(tab, url, list) {
+export async function findProcess(tab, url, { list = privateMemory } = {}) {
+  if (process.platform !== 'win32') return null;
   const before = await list();
   const { errorText } = await tab.cdp('Page.navigate', { url });
   if (errorText) throw new Error(errorText);
   await tab.evaluate((bytes) => { window.__cdiMark = new ArrayBuffer(bytes); return true; }, MARK * MB);
   const after = await list();
-  tab.evaluate(() => delete window.__cdiMark).catch(() => {}); // not awaited: it may have to wait for the new priority. The next page load frees it too
-  const growth = ([id, size]) => size - (before.get(id) ?? 0); // the page may have moved to a new process
-  const grown = [...after].filter((p) => growth(p) > (MARK - 15) * MB && growth(p) < (MARK + 600) * MB); // loading the page takes memory as well
+  tab.evaluate(() => delete window.__cdiMark).catch(() => {}); // not awaited: the page may be slow until its priority is raised. The next page load frees it too
+  const growth = ([id, size]) => size - (before.get(id) ?? 0);
+  const grown = [...after].filter((p) => growth(p) > (MARK - 15) * MB && growth(p) < (MARK + 900) * MB); // the page itself takes memory as well
   return grown.length === 1 ? grown[0][0] : null;
+}
+
+/** @returns {(() => void)|null} call it when the work is done, to put the priority back; null when the process is gone */
+export function holdPriority(pid, { priority = os, every = 500 } = {}) {
+  let timer = null;
+  const set = (from, to) => {
+    try {
+      if (priority.getPriority(pid) === from) priority.setPriority(pid, to);
+      return true;
+    } catch {
+      clearInterval(timer);
+      return false;
+    }
+  };
+  if (!set(PRIORITY_LOW, PRIORITY_NORMAL)) return null;
+  timer = setInterval(() => set(PRIORITY_LOW, PRIORITY_NORMAL), every); // the browser lowers it again after every page load
+  timer.unref();
+  return () => { clearInterval(timer); set(PRIORITY_NORMAL, PRIORITY_LOW); };
 }
 
 /** Private memory of every browser process, by process id. */
 async function privateMemory() {
+  // "exit 0": PowerShell reports a failure when one of the two browsers is not running
   const { stdout } = await run('powershell', ['-NoProfile', '-Command',
-    // "exit 0": PowerShell reports a failure when one of the two is not running
     'Get-Process msedge,chrome -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.PrivateMemorySize64)" }; exit 0'], { windowsHide: true, timeout: 60_000 });
   return new Map(stdout.trim().split(/\r?\n/).filter(Boolean).map((l) => l.split(' ').map(Number)));
 }

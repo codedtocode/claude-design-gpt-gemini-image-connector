@@ -1,14 +1,15 @@
 // What ChatGPT and Gemini have in common: open a new chat, type the prompt, wait for one picture, read its bytes.
-import { ConnectionLost, TabGone } from '../browser/cdp.mjs';
-import { keepResponsive } from '../browser/priority.mjs';
+import { ConnectionLost, NoAnswer, TabGone } from '../browser/cdp.mjs';
+import { findProcess, holdPriority } from '../browser/priority.mjs';
 import { UserError } from '../errors.mjs';
 
+const PRIORITY = { find: findProcess, hold: holdPriority, needed: process.platform === 'win32' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class SiteProvider {
   /** @param {{label, key, busy: string, reply: string, attached: string, uploading: string}} site see chatgpt.mjs and gemini.mjs */
-  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700, loadTimeout = 25_000, attachTimeout = 60_000, keep = keepResponsive } = {}) {
-    Object.assign(this, { session, site, timeout, settle, poll, loadTimeout, attachTimeout, keep });
+  constructor(session, site, { timeout = 240_000, settle = 2500, poll = 700, loadTimeout = 25_000, attachTimeout = 60_000, priority = PRIORITY } = {}) {
+    Object.assign(this, { session, site, timeout, settle, poll, loadTimeout, attachTimeout, priority });
   }
 
   async generate({ prompt, picture = null, ratio, quality, onSent = () => {} }) {
@@ -34,6 +35,7 @@ export class SiteProvider {
       const again = sent ? 'The prompt was already sent, so the image may be in the chat history there.' : 'Nothing was sent. Try again.';
       if (err instanceof TabGone) throw new UserError(`The ${label} window was closed while it was working. ${again}`);
       if (err instanceof ConnectionLost) throw new UserError(`The connection to the browser was lost. ${again}`);
+      if (err instanceof NoAnswer) throw new UserError(`The ${label} page did not respond, probably because the computer is very busy. ${again}`);
       throw err;
     }
   }
@@ -46,18 +48,27 @@ export class SiteProvider {
     } catch (err) {
       if (err instanceof UserError) return err.message;
       if (err instanceof TabGone || err instanceof ConnectionLost) return 'the browser window was closed';
+      if (err instanceof NoAnswer) return 'the page did not respond, probably because the computer is very busy';
       throw err;
     }
   }
 
   /** Our window for this site, kept responsive during the work even when other programs keep the computer busy. */
   async #withTab(work) {
-    const tab = await this.session.tab(this.site.key);
-    const release = await this.keep(tab, `${this.origin}/`, { log: this.session.log });
+    let tab;
+    let release = null;
+    for (let attempt = 0; attempt < 2 && !release; attempt++) {
+      tab = await this.session.tab(this.site.key);
+      if (tab.process === undefined) tab.process = await this.priority.find(tab, `${this.origin}/`).catch((err) => { this.session.log(`priority: ${err.message}`); return null; });
+      release = tab.process && this.priority.hold(tab.process);
+      if (release || !this.priority.needed) break;
+      this.session.log(`priority: the process of the ${this.site.label} window was not found${attempt ? '' : ', trying a new window'}`);
+      if (!attempt) await tab.close(); // only a new window can be recognized
+    }
     try {
       return await work(tab);
     } finally {
-      release();
+      release?.();
     }
   }
 

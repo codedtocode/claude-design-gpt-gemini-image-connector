@@ -2,6 +2,7 @@
 // It never lists, attaches to or reads existing tabs: it only controls windows it opened itself.
 export class TabGone extends Error {}
 export class ConnectionLost extends Error {}
+export class NoAnswer extends Error {}
 
 const COMMAND_TIMEOUT = 20_000;
 
@@ -60,7 +61,7 @@ export async function connectBrowser(wsUrl, { approvalTimeout = 90_000 } = {}) {
     if (!browser.connected) return Promise.reject(new ConnectionLost('connection closed'));
     return new Promise((resolve, reject) => {
       const id = nextId++;
-      const timer = setTimeout(() => settle(id, () => reject(new Error(`${method}: no answer within ${timeout / 1000}s`))), timeout);
+      const timer = setTimeout(() => settle(id, () => reject(new NoAnswer(`${method}: no answer within ${timeout / 1000}s`))), timeout);
       pending.set(id, { resolve, reject, method, sessionId, timer });
       ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }));
     });
@@ -75,7 +76,7 @@ class Tab {
 
   constructor(send, targetId, sessionId) {
     this.cdp = (method, params, timeout) => send(method, params, sessionId, timeout);
-    this.close = () => send('Target.closeTarget', { targetId });
+    this.close = () => { this.closed = true; return send('Target.closeTarget', { targetId }); };
   }
 
   /** Runs a function inside the page and returns its (JSON) result. */

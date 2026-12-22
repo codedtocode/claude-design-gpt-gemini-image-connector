@@ -1,45 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepResponsive } from '../src/browser/priority.mjs';
+import { findProcess, holdPriority } from '../src/browser/priority.mjs';
 
 const MB = 1024 * 1024;
 const [LOW, NORMAL] = [19, 0];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Three browser processes; the page lives in process 2 and grows while it holds its mark. */
-function browser({ alsoGrows = [] } = {}) {
-  const levels = new Map([[1, LOW], [2, LOW], [3, NORMAL]]);
-  let mark = 0;
-  return {
-    levels,
-    tab: { cdp: async () => ({}), evaluate: async (fn, bytes) => { mark = bytes ?? 0; return true; } },
-    options: {
-      every: 10,
-      list: async () => new Map([...levels.keys()].map((id) => [id, 100 * MB * id + (id === 2 || alsoGrows.includes(id) ? mark : 0)])),
-      priority: { getPriority: (id) => levels.get(id), setPriority: (id, v) => { levels.set(id, v); } },
-    },
-    held: () => mark > 0,
-  };
-}
+const win = { skip: process.platform !== 'win32' };
 
-test('only the process of our own page is raised, kept up and put back', { skip: process.platform !== 'win32' }, async () => {
-  const b = browser();
-  const release = await keepResponsive(b.tab, 'https://site.test/', b.options);
-  assert.deepEqual([...b.levels.values()], [LOW, NORMAL, NORMAL]);
-  assert.equal(b.held(), false, 'the memory is given back');
-  b.levels.set(2, LOW); // the browser lowers it on a page load
-  await sleep(60);
-  assert.equal(b.levels.get(2), NORMAL);
-  release();
-  assert.deepEqual([...b.levels.values()], [LOW, LOW, NORMAL]);
-  await sleep(40);
-  assert.equal(b.levels.get(2), LOW, 'left alone after the work');
+/** Our new window's process 2 starts small and grows with its page and the mark. */
+const memory = (grow) => { let call = 0; return async () => (call++ ? new Map(Object.entries(grow).map(([id, mb]) => [Number(id), mb * MB])) : new Map([[1, 900 * MB], [2, 30 * MB], [3, 400 * MB]])); };
+const tab = { cdp: async () => ({}), evaluate: async () => true };
+const find = (grow) => findProcess(tab, 'https://site.test/', { list: memory(grow) });
+
+test('recognizes the process of our new window, also when it moves to another process', win, async () => {
+  assert.equal(await find({ 1: 950, 2: 520, 3: 380 }), 2);
+  assert.equal(await find({ 1: 950, 3: 400, 7: 480 }), 7);
 });
 
-test('nothing is touched when it is not clear which process is ours', { skip: process.platform !== 'win32' }, async () => {
-  const b = browser({ alsoGrows: [1] });
-  (await keepResponsive(b.tab, 'https://site.test/', b.options))();
-  const lines = [];
-  (await keepResponsive(b.tab, 'https://site.test/', { ...b.options, list: async () => { throw new Error('no list'); }, log: (l) => lines.push(l) }))();
-  assert.deepEqual([...b.levels.values()], [LOW, LOW, NORMAL]);
-  assert.deepEqual(lines, ['priority: no list']);
+test('says so when it is not clear which process is ours', win, async () => {
+  assert.equal(await find({ 1: 1300, 2: 520, 3: 400 }), null);
+  assert.equal(await find({ 1: 950, 2: 90, 3: 400 }), null);
+  await assert.rejects(findProcess({ ...tab, cdp: async () => ({ errorText: 'offline' }) }, 'https://site.test/', { list: memory({}) }), /offline/);
+});
+
+test('only that process is raised, kept up and put back', async () => {
+  const levels = new Map([[1, LOW], [2, LOW], [3, NORMAL]]);
+  const priority = { getPriority: (id) => { if (!levels.has(id)) throw new Error('gone'); return levels.get(id); }, setPriority: (id, v) => { levels.set(id, v); } };
+  const release = holdPriority(2, { priority, every: 10 });
+  assert.deepEqual([...levels.values()], [LOW, NORMAL, NORMAL]);
+  levels.set(2, LOW); // the browser lowers it after a page load
+  await sleep(60);
+  assert.equal(levels.get(2), NORMAL);
+  release();
+  await sleep(40);
+  assert.deepEqual([...levels.values()], [LOW, LOW, NORMAL]);
+  assert.equal(holdPriority(99, { priority }), null);
 });
