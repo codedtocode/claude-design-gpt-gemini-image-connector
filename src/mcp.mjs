@@ -108,7 +108,7 @@ export function buildMcpServer({ studio, store, config, checkAccounts, log }) {
     const found = await checkAccounts();
     return say(['chatgpt', 'gemini'].map((id) => {
       const state = config[id].enabled ? found[id] : 'turned off in config.json';
-      return `${id}${id === config.defaultProvider ? ' (default)' : ''}: ${state}. Made today: ${store.usedToday(id)} of ${config[id].maxPerDay}.`;
+      return `${id}${id === config.defaultProvider ? ' (default)' : ''}: ${state.replace(/\.$/, "")}. Made today: ${store.usedToday(id)} of ${config[id].maxPerDay}.`;
     }).join('\n'));
   }));
 
