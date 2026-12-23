@@ -8,25 +8,25 @@ import { Tunnel } from '../src/tunnel.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const parts = (over) => ({ port: 1, instance: 'me', stateDir: fs.mkdtempSync(path.join(os.tmpdir(), 'cdi-')), log: () => {}, ...over });
-async function serve(answer) {
+/** Closed after the test, also when it fails: an open server would keep this file running forever. */
+async function serve(t, answer) {
   const s = http.createServer((q, r) => r.end(answer()));
+  t.after(() => { s.closeAllConnections(); s.close(); });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${s.address().port}`, stop: () => { s.closeAllConnections(); s.close(); } };
+  return { url: `http://127.0.0.1:${s.address().port}` };
 }
 
-test('only an address that leads to this very server counts', async () => {
-  const mine = await serve(() => 'me');
-  const other = await serve(() => 'someone else');
-  const t = new Tunnel(parts({ settings: { mode: 'none' } }));
-  assert.deepEqual([await t.reaches(mine.url), await t.reaches(other.url), await t.reaches('http://127.0.0.1:9')], [true, false, false]);
-  mine.stop(); other.stop();
+test('only an address that leads to this very server counts', async (t) => {
+  const mine = await serve(t, () => 'me');
+  const other = await serve(t, () => 'someone else');
+  const tunnel = new Tunnel(parts({ settings: { mode: 'none' } }));
+  assert.deepEqual([await tunnel.reaches(mine.url), await tunnel.reaches(other.url), await tunnel.reaches('http://127.0.0.1:9')], [true, false, false]);
 });
 
-test('a working address is kept, without starting anything', async () => {
-  const mine = await serve(() => 'me');
-  const t = new Tunnel(parts({ settings: { mode: 'command', url: mine.url, command: ['this-program-does-not-exist'] } }));
-  assert.equal(await t.open(), mine.url);
-  mine.stop();
+test('a working address is kept, without starting anything', async (t) => {
+  const mine = await serve(t, () => 'me');
+  const tunnel = new Tunnel(parts({ settings: { mode: 'command', url: mine.url, command: ['this-program-does-not-exist'] } }));
+  assert.equal(await tunnel.open(), mine.url);
 });
 
 test('a tunnel program that fails is reported', async () => {
@@ -42,18 +42,17 @@ test('ngrok: passes on the settings and never shows the token', async () => {
   assert.deepEqual(calls, [{ addr: 1, authtoken: 'secret-token-1234567890', domain: 'my-name.ngrok-free.app' }]);
 });
 
-test('notices a dead address and opens a new one', async () => {
+test('notices a dead address and opens a new one', async (t) => {
   let alive = true;
-  const first = await serve(() => (alive ? 'me' : 'gone'));
-  const second = await serve(() => 'me');
-  const t = new Tunnel(parts({ settings: { mode: 'quick' } }));
-  t.open = async () => (alive ? first.url : second.url);
+  const first = await serve(t, () => (alive ? 'me' : 'gone'));
+  const second = await serve(t, () => 'me');
+  const tunnel = new Tunnel(parts({ settings: { mode: 'quick' } }));
+  tunnel.open = async () => (alive ? first.url : second.url);
   const changes = [];
-  const stop = t.watch((url) => changes.push(url), { every: 30 });
+  t.after(tunnel.watch((url) => changes.push(url), { every: 30 }));
   await sleep(200);
   assert.deepEqual(changes, []);
   alive = false;
-  await sleep(400);
+  for (let i = 0; i < 200 && !changes.length; i++) await sleep(50); // a busy computer needs longer
   assert.deepEqual(changes, [second.url]);
-  stop(); first.stop(); second.stop();
 });
