@@ -135,7 +135,7 @@ async function seamJump(png) {
 }
 
 /** Best format that fits: lossless PNG, then PNG with fewer colours, then WebP (or JPEG when nothing is transparent). */
-async function encode(png, transparent, maxBytes) {
+export async function encode(png, transparent, maxBytes) {
   if (png.length <= maxBytes) return { data: png, mime: 'image/png', ext: 'png' };
   // Fewer colours save about 3-4x at most, and trying is slow on detailed images.
   if (png.length <= maxBytes * 5) {

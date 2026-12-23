@@ -7,6 +7,7 @@ import { BrowserSession } from './browser/session.mjs';
 import { ROOT, loadConfig } from './config.mjs';
 import { UserError } from './errors.mjs';
 import { createHttpServer } from './http.mjs';
+import { Library } from './library.mjs';
 import { buildMcpServer } from './mcp.mjs';
 import { ChatGPT } from './providers/chatgpt.mjs';
 import { Gemini } from './providers/gemini.mjs';
@@ -21,6 +22,7 @@ async function main() {
   const config = loadConfig();
   const store = new Store({ images: path.join(ROOT, 'design-assets'), state: stateDir });
   const references = new References({ folder: path.join(ROOT, 'references'), store });
+  const library = new Library({ folder: path.join(ROOT, 'library'), maxBytes: config.maxImageBytes });
   const secret = readSecret();
   const logFile = path.join(stateDir, 'server.log');
   const log = (line) => {
@@ -42,7 +44,7 @@ async function main() {
     return check;
   };
 
-  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, references, config, checkAccounts, log }) });
+  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, config, checkAccounts, log }) });
   await new Promise((resolve, reject) => {
     server.once('error', (err) => reject(err.code === 'EADDRINUSE' ? new UserError(`Port ${config.port} is in use. Is the connector already running? Otherwise set another "port" in config.json.`) : err));
     server.listen(config.port, '127.0.0.1', resolve);

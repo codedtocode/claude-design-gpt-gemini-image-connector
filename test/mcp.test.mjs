@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { loadConfig } from '../src/config.mjs';
 import { createHttpServer } from '../src/http.mjs';
+import { Library } from '../src/library.mjs';
 import { buildMcpServer } from '../src/mcp.mjs';
 import { References } from '../src/reference.mjs';
 import { Store } from '../src/store.mjs';
@@ -21,6 +22,7 @@ let base;
 let http;
 let client;
 let config;
+let library;
 let release = null; // when set, the fake website waits for it
 const logs = [];
 
@@ -30,9 +32,10 @@ before(async () => {
   config = { ...loadConfig(path.join(dir, 'none')), waitSeconds: 30 };
   const provider = { generate: async (r) => { r.onSent(); if (release) await release; return { data: smallFrame, mime: 'image/png' }; } };
   const references = new References({ folder: path.join(dir, 'references'), store });
+  library = new Library({ folder: path.join(dir, 'library'), maxBytes: config.maxImageBytes });
   const studio = new Studio({ config, store, references, providers: { chatgpt: provider, gemini: provider } });
   const log = (l) => logs.push(l);
-  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, references, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
+  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${http.address().port}`;
   client = new Client({ name: 'test', version: '1' });
@@ -49,7 +52,7 @@ test('nothing is reachable without the secret', async () => {
 
 test('lists the tools, each with a description', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'edit_image', 'get_image', 'list_images', 'save_style', 'check_accounts']);
+  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'edit_image', 'get_image', 'list_images', 'list_library', 'open_library_file', 'save_style', 'check_accounts']);
   for (const t of tools) assert.ok(t.description.length > 60, t.name);
 });
 
@@ -89,4 +92,21 @@ test('mistakes come back as readable errors', async () => {
 
 test('reports accounts and usage', async () => {
   assert.match((await call('check_accounts')).content[0].text, /chatgpt \(default\): logged in\. Made today: 2 of 50/);
+});
+
+test('hands over files from the library, small enough for claude.ai', async () => {
+  fs.mkdirSync(path.join(library.folder, 'ui'));
+  fs.writeFileSync(path.join(library.folder, 'ui', 'frame.png'), smallFrame);
+  fs.writeFileSync(path.join(library.folder, 'notes.md'), '"\\\n'.repeat(33_000)); // every character is escaped
+  assert.match((await call('list_library')).content[0].text, /- notes\.md\n- ui\/frame\.png: \d+x\d+px/);
+  const look = await call('open_library_file', { file: 'ui/frame.png' });
+  assert.match(look.content[0].text, /only for looking/);
+  assert.equal(look.content[1].type, 'image');
+  const use = await call('open_library_file', { file: 'ui/frame.png', use_in_design: true });
+  assert.match(use.content[0].text, /outputs\/frame\.png[\s\S]*ASSET_ADDRESS/);
+  const note = await call('open_library_file', { file: 'notes.md' });
+  for (const r of [look, use, note]) assert.ok(JSON.stringify(r).length < 150_000, `${JSON.stringify(r).length} characters`);
+  const outside = await call('open_library_file', { file: '../state/styles.json' });
+  assert.ok(outside.isError);
+  assert.match(outside.content[0].text, /no file called/);
 });

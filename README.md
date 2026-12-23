@@ -22,13 +22,23 @@ Then ask for a design in a new chat, for example: *"Make a Design of a settings 
 
 The first image after a start makes Edge ask whether to allow access. Click **Allow**. The program only opens and uses its own windows; it never lists or reads your other tabs.
 
+## Using pictures you already have
+
+Put them into the `library` folder, in subfolders if you like: screenshots, sketches, finished buttons and icons, logos, notes. Then say so in the chat, for example *"look at the screenshots in shop/ and redesign that page with the buttons from ui/"*. There is nothing to attach.
+
+- **To look at**, Claude gets a copy small enough to send. It can open one part of a large picture again to see the details.
+- **To use in the design**, it gets the picture itself, with its transparency and the CSS to place it.
+- **Notes** (`.md`, `.txt`, `.json`, `.csv`, and `.svg` as its source) are read as text. A note is a good place for sizes, stretch numbers of panels and rules of your project.
+
+These files go to Claude only, never to ChatGPT or Gemini. Nothing outside the folder can be opened, and metadata such as the camera or location is removed from pictures first. Anyone who has your connector address can open what is in the folder, so keep private things out of it.
+
 ## Matching a look, and changing an image
 
 - **Your own example.** Put a picture into the `references` folder, for example a screenshot of your game, and say *"use my-game.png as the style reference"*. It goes along with every image of that style.
 - **One set.** Claude passes the first finished image along with the next ones, so they look like they belong together. You can also ask for it: *"make the button match the settings frame"*.
 - **Edits.** *"Same frame, but darker wood"* starts from the existing image and keeps the rest. The old version is kept in `design-assets/_old`.
 
-Pictures from these two places are sent to ChatGPT or Gemini when they are used, and nothing else on the computer can be. Metadata such as the camera or location is removed first.
+The pictures in `references` and the images made earlier are sent to ChatGPT or Gemini when they are used, and nothing else on the computer can be. Metadata such as the camera or location is removed first.
 
 ## Rules it enforces
 

@@ -19,7 +19,7 @@ export function createHttpServer({ secret, makeMcpServer, log }) {
       if (req.method !== 'POST') { end(405, { Allow: 'POST' }); return; }
       const body = await readJson(req);
       if (body === undefined) { end(400); return; }
-      for (const m of [body].flat()) if (m?.method === 'tools/call') log(`call ${m.params?.name} ${m.params?.arguments?.name ?? ''}`.trim());
+      for (const m of [body].flat()) if (m?.method === 'tools/call') log(`call ${m.params?.name} ${m.params?.arguments?.name ?? m.params?.arguments?.file ?? ''}`.trim());
       // Stateless, plain JSON answers: Cloudflare quick tunnels do not support event streams.
       const mcp = makeMcpServer();
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
