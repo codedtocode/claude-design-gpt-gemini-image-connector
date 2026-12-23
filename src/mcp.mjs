@@ -33,10 +33,14 @@ function delivered(img) {
   return { content: [{ type: 'text', text: lines.join('\n') }, { type: 'image', data: img.data.toString('base64'), mimeType: img.mime }] };
 }
 
+const AREA = z.object({ left: z.number().int().min(0), top: z.number().int().min(0), width: z.number().int().min(1), height: z.number().int().min(1) });
+const POSITION = z.number().min(-20_000).max(20_000);
+const LENGTH = z.number().positive().max(20_000);
+
 const say = (text) => ({ content: [{ type: 'text', text }] });
 const problem = (text) => ({ isError: true, content: [{ type: 'text', text }] });
 
-export function buildMcpServer({ studio, store, references, library, config, checkAccounts, log }) {
+export function buildMcpServer({ studio, store, references, library, exporter, config, checkAccounts, log }) {
   const server = new McpServer({ name: 'claude-design-images', title: 'Design images', version: '0.1.0' }, { instructions: WORKFLOW });
 
   /** Expected problems go to Claude as readable text; anything else is logged and kept short. */
@@ -108,9 +112,7 @@ export function buildMcpServer({ studio, store, references, library, config, che
     inputSchema: {
       file: z.string().min(1).max(300).describe('The path exactly as list_library shows it, e.g. "shop/icons/coin.png".'),
       use_in_design: z.boolean().optional().describe('true: the picture itself goes into the design; it keeps its transparency and comes with the steps and CSS to place it. Leave out to only look at it, e.g. a screenshot or an example.'),
-      area: z.object({
-        left: z.number().int().min(0), top: z.number().int().min(0), width: z.number().int().min(1), height: z.number().int().min(1),
-      }).optional().describe('Only this part of the picture, in pixels of the original: to see small details of a large screenshot, or to take one item out of a sheet.'),
+      area: AREA.optional().describe('Only this part of the picture, in pixels of the original: to see small details of a large screenshot, or to take one item out of a sheet.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guarded(async (request) => {
@@ -118,6 +120,59 @@ export function buildMcpServer({ studio, store, references, library, config, che
     if (found.text !== undefined) return say(found.text || '(The file is empty.)');
     const lines = [`"${request.file}": ${found.shown}.`, ...found.notes, request.use_in_design ? HOW_TO_PLACE(found) : 'This copy is only for looking. To place the picture in the design, open it again with use_in_design set to true.'];
     return { content: [{ type: 'text', text: lines.join('\n') }, { type: 'image', data: found.data.toString('base64'), mimeType: found.mime }] };
+  }));
+
+  server.registerTool('measure_stretch', {
+    title: 'Measure stretch',
+    description: 'Finds out how a finished panel, button, bar or ribbon from the library can be stretched without bending its corners (9-slice), and returns the numbers, the CSS and a preview. Use it before stretching such a picture when the user gave no numbers for it. Frames from generate_image come with this CSS already.',
+    inputSchema: {
+      file: z.string().min(1).max(300).describe('The path exactly as list_library shows it.'),
+      area: AREA.optional().describe('Only this part of the picture, in pixels of the original, to measure one piece on a sheet. Use the same area in open_library_file.'),
+      scale: z.number().min(0.05).max(4).optional().describe('How large the corners are shown compared with the original picture. For a button 206px high in the file and 64px high in the design: 0.31. Default: 1.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, guarded(async (request) => {
+    const m = await library.measure(request);
+    const stretches = m.sideways || m.upright;
+    const how = !stretches ? 'No part of it can stretch without bending its shape. Always show it in its own proportions.'
+      : m.sideways && m.upright ? 'It stretches in both directions.'
+        : m.sideways ? 'It stretches sideways only. Its height is fixed by the size of its ends.' : 'It stretches up and down only. Its width is fixed by the size of its ends.';
+    const small = (...lengths) => lengths.reduce((sum, v) => sum + Math.round(v * (request.scale ?? 1)), 0); // rounded like the CSS
+    const lines = [
+      `"${request.file}", ${m.width}x${m.height}px: ${how}`,
+      stretches && `Parts that keep their shape, in pixels of the original: left ${m.left}, top ${m.top}, right ${m.right}, bottom ${m.bottom}. The middle that stretches runs from (${m.left}, ${m.top}) to (${m.width - m.right}, ${m.height - m.bottom}). Smallest usable box at this scale: ${m.sideways ? small(m.left, m.right) : small(m.width)}x${m.upright ? small(m.top, m.bottom) : small(m.height)}px.`,
+      `CSS for the file that open_library_file gives with use_in_design${request.area ? ' and the same area' : ''}:\n${m.css}`,
+      m.preview && 'The picture shows the piece with its cut lines, and next to it the piece stretched. If a corner or an ornament looks bent there, tell the user.',
+    ];
+    return { content: [{ type: 'text', text: lines.filter(Boolean).join('\n') }, ...(m.preview ? [{ type: 'image', data: m.preview.data.toString('base64'), mimeType: m.preview.mime }] : [])] };
+  }));
+
+  server.registerTool('export_images', {
+    title: 'Export images',
+    description: 'Saves images made with generate_image into the user\'s project folder in full quality, with the file names their project uses, and writes a list of where every image goes in the design. Use it only when the user asks for it or has approved the design. It writes only inside the export folder that the user chose in config.json.',
+    inputSchema: {
+      images: z.array(z.object({
+        name: z.string().max(48).describe('The name of the image, as in list_images.'),
+        file: z.string().min(5).max(200).describe('Where to save it, relative to the export folder, ending in .png, .webp or .jpg, e.g. "ui/gold_button.png". Follow the naming of the user\'s project: look for it in their notes, or ask.'),
+        scale: z.number().min(0.5).max(4).optional().describe('Image pixels per pixel in the design. Default: 2. The original limits how large it can get.'),
+      })).max(40).default([]),
+      design: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(48).optional().describe('Short name of the design, e.g. "settings-page". Writes or updates <design>.layout.json with the images, their stretch numbers and the placements.'),
+      placements: z.array(z.object({
+        screen: z.string().max(100).describe('Which screen or artboard, with its size, e.g. "Settings, phone, 844x390".'),
+        item: z.string().max(150).describe('What it is there, e.g. "Save button".'),
+        image: z.string().max(300).describe('The exported file, or the library path of a finished picture.'),
+        x: POSITION, y: POSITION, width: LENGTH, height: LENGTH,
+      })).max(400).optional().describe('Every image used in the finished design, one entry per place, in pixels from the top left of its screen. Replaces the placements saved for this design before.'),
+      replace: z.boolean().optional().describe('Set to true only after the user agreed to replace files that exist. The old ones are kept on their computer.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, guarded(async (request) => {
+    const done = await exporter.save(request);
+    return say([
+      done.images.length ? `Saved in ${done.folder}:` : null,
+      ...done.images.flatMap((i) => [`- ${i.file}: ${i.pixels.width}x${i.pixels.height}px${i.stretch ? `, stretch ${i.stretch.left}px on every side` : ''}`, ...i.warnings.map((w) => `  Warning: ${w}`)]),
+      done.list && `List of images and places: ${done.list}`,
+    ].filter(Boolean).join('\n'));
   }));
 
   server.registerTool('save_style', {

@@ -8,5 +8,6 @@
     "accountName": "Name shown on your Google account",
     "modes": { "standard": "", "best": "" }
   },
+  "exportFolder": "",
   "tunnel": { "mode": "quick" }
 }

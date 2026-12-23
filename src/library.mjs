@@ -4,6 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { UserError } from './errors.mjs';
 import { encode } from './image/finish.mjs';
+import { measureStretch, stretchCss, stretchPreview } from './image/stretch.mjs';
 
 const PICTURE = /\.(png|jpe?g|webp|avif|gif)$/i;
 const TEXT = /\.(md|txt|json|csv|svg)$/i;
@@ -58,9 +59,7 @@ export class Library {
    * @returns {Promise<{text: string} | {data: Buffer, mime: string, file: string, css: string, shown: string, notes: string[]}>}
    */
   async open({ file, use_in_design: use = false, area }) {
-    const name = file.replaceAll('\\', '/').replace(/^\/+/, '');
-    if (!this.files().includes(name)) throw new UserError(`There is no file called "${name}" in the library. Use list_library to see what exists.`);
-    const source = path.join(this.folder, name);
+    const { name, source } = this.#find(file);
     if (TEXT.test(name)) {
       const text = fs.readFileSync(source, 'utf8');
       let part = text.slice(0, MAX_CHARACTERS);
@@ -75,15 +74,54 @@ export class Library {
     }
   }
 
-  async #picture(source, name, use, area) {
-    const { pages = 1 } = await sharp(source).metadata();
-    // Decoding and saving it anew also drops metadata such as the camera or the location.
+  /**
+   * How a finished panel, button or bar can be stretched. The CSS fits the file that open() hands over for the design.
+   * @param {{file: string, area?: object, scale?: number}} request
+   */
+  async measure({ file, area, scale = 1 }) {
+    const { name, source } = this.#find(file);
+    if (!PICTURE.test(name)) throw new UserError(`"${name}" is not a picture.`);
+    try {
+      const { art } = await this.#load(source, area);
+      const size = await measureStretch(art);
+      const sent = await sharp((await this.#picture(source, name, true, area)).data).metadata();
+      const preview = size.sideways || size.upright ? await this.#smallLook(await stretchPreview(art, size)) : null;
+      return { ...size, css: stretchCss(size, { scale, sent: sent.width / size.width }), preview };
+    } catch (err) {
+      if (err instanceof UserError) throw err;
+      throw new UserError(`The picture "${name}" could not be read. The user can save it again as PNG or JPG.`);
+    }
+  }
+
+  async #smallLook(png) {
+    for (let side = MAX_LOOK; side > 300; side *= 0.7) {
+      const out = await encodeLook(await sharp(png).resize({ width: Math.round(side), height: Math.round(side), fit: 'inside', withoutEnlargement: true }).png().toBuffer(), this.maxBytes);
+      if (out.data) return out;
+    }
+    return null;
+  }
+
+  #find(file) {
+    const name = file.replaceAll('\\', '/').replace(/^\/+/, '');
+    if (!this.files().includes(name)) throw new UserError(`There is no file called "${name}" in the library. Use list_library to see what exists.`);
+    return { name, source: path.join(this.folder, name) };
+  }
+
+  /** The picture upright, or one area of it. Decoding and saving it anew also drops metadata such as the camera or the location. */
+  async #load(source, area) {
     let art = await sharp(source).rotate().png().toBuffer();
     const whole = await sharp(art).metadata();
     if (area) {
       if (area.left + area.width > whole.width || area.top + area.height > whole.height) throw new UserError(`That area reaches outside the picture, which is ${whole.width}x${whole.height}px.`);
       art = await sharp(art).extract(area).toBuffer();
     }
+    return { art, whole };
+  }
+
+  async #picture(source, name, use, area) {
+    const { pages = 1 } = await sharp(source).metadata();
+    const { whole, ...loaded } = await this.#load(source, area);
+    let { art } = loaded;
     const { width, height } = area ?? whole;
     const transparent = whole.hasAlpha && !(await sharp(art).stats()).isOpaque;
     // White or black artwork would be invisible to Claude without something behind it.

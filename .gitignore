@@ -6,5 +6,6 @@ state/
 design-assets/
 references/
 library/
+exports/
 # throwaway experiments and private notes
 spike/

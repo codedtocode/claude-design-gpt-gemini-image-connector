@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { loadConfig } from '../src/config.mjs';
+import { Exporter } from '../src/export.mjs';
 import { createHttpServer } from '../src/http.mjs';
 import { Library } from '../src/library.mjs';
 import { buildMcpServer } from '../src/mcp.mjs';
@@ -23,6 +24,7 @@ let http;
 let client;
 let config;
 let library;
+let exporter;
 let release = null; // when set, the fake website waits for it
 const logs = [];
 
@@ -33,9 +35,11 @@ before(async () => {
   const provider = { generate: async (r) => { r.onSent(); if (release) await release; return { data: smallFrame, mime: 'image/png' }; } };
   const references = new References({ folder: path.join(dir, 'references'), store });
   library = new Library({ folder: path.join(dir, 'library'), maxBytes: config.maxImageBytes });
+  fs.mkdirSync(path.join(dir, 'project'));
+  exporter = new Exporter({ folder: path.join(dir, 'project'), store });
   const studio = new Studio({ config, store, references, providers: { chatgpt: provider, gemini: provider } });
   const log = (l) => logs.push(l);
-  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
+  http = createHttpServer({ secret: 'test-secret', log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, exporter, config, log, checkAccounts: async () => ({ chatgpt: 'logged in', gemini: 'logged in' }) }) }).server;
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${http.address().port}`;
   client = new Client({ name: 'test', version: '1' });
@@ -52,7 +56,7 @@ test('nothing is reachable without the secret', async () => {
 
 test('lists the tools, each with a description', async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'edit_image', 'get_image', 'list_images', 'list_library', 'open_library_file', 'save_style', 'check_accounts']);
+  assert.deepEqual(tools.map((t) => t.name), ['generate_image', 'edit_image', 'get_image', 'list_images', 'list_library', 'open_library_file', 'measure_stretch', 'export_images', 'save_style', 'check_accounts']);
   for (const t of tools) assert.ok(t.description.length > 60, t.name);
 });
 
@@ -109,4 +113,26 @@ test('hands over files from the library, small enough for claude.ai', async () =
   const outside = await call('open_library_file', { file: '../state/styles.json' });
   assert.ok(outside.isError);
   assert.match(outside.content[0].text, /no file called/);
+});
+
+test('measures a library picture, with numbers, CSS and a preview', async () => {
+  fs.writeFileSync(path.join(library.folder, 'panel.png'), smallFrame);
+  const r = await call('measure_stretch', { file: 'panel.png', scale: 0.5 });
+  assert.match(r.content[0].text, /stretches in both directions[\s\S]*left \d+, top \d+, right \d+, bottom \d+[\s\S]*border-image:url\("ASSET_ADDRESS"\)/);
+  assert.equal(r.content[1].type, 'image');
+  assert.ok(JSON.stringify(r).length < 150_000);
+  assert.match((await call('measure_stretch', { file: '../x.png' })).content[0].text, /no file called/);
+  assert.match((await call('measure_stretch', { file: 'notes.md' })).content[0].text, /not a picture/);
+});
+
+test('exports a finished image into the project folder, and not twice without asking', async () => {
+  const request = {
+    design: 'settings-page', images: [{ name: 'settings-frame', file: 'ui/settings_frame.png' }],
+    placements: [{ screen: 'Settings, 1280x720', item: 'Window', image: 'ui/settings_frame.png', x: 280, y: 120, width: 720, height: 480 }],
+  };
+  const r = await call('export_images', request);
+  assert.ok(!r.isError, r.content[0].text);
+  assert.match(r.content[0].text, /ui\/settings_frame\.png: \d+x\d+px, stretch \d+px[\s\S]*settings-page\.layout\.json/);
+  assert.ok(fs.existsSync(path.join(exporter.folder, 'ui', 'settings_frame.png')));
+  assert.match((await call('export_images', request)).content[0].text, /already exists/);
 });

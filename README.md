@@ -28,9 +28,18 @@ Put them into the `library` folder, in subfolders if you like: screenshots, sket
 
 - **To look at**, Claude gets a copy small enough to send. It can open one part of a large picture again to see the details.
 - **To use in the design**, it gets the picture itself, with its transparency and the CSS to place it.
+- **To stretch it**, Claude can measure a panel, button, bar or ribbon: which parts must keep their shape and which middle may grow (9-slice). It gets the numbers, the CSS and a preview, so you do not have to work them out.
 - **Notes** (`.md`, `.txt`, `.json`, `.csv`, and `.svg` as its source) are read as text. A note is a good place for sizes, stretch numbers of panels and rules of your project.
 
 These files go to Claude only, never to ChatGPT or Gemini. Nothing outside the folder can be opened, and metadata such as the camera or location is removed from pictures first. Anyone who has your connector address can open what is in the folder, so keep private things out of it.
+
+## Saving finished images into your project
+
+When a design is approved, ask for example *"export the images to ui/shop, named like the files in my notes"*. Claude saves the images made with this program under the names your project uses, as `.png`, `.webp` or `.jpg`. They are made from the full-size originals, so they are better than the copies in the design.
+
+It also writes `<design>.layout.json`: the size and stretch numbers of every image, and where each one goes on which screen. A developer, a script or a coding assistant can build the real interface from it.
+
+Set the folder with `exportFolder` in `config.json`; without it, everything goes to `exports` in this folder. Claude cannot write anywhere else, and only images and that list. A file that exists is replaced only when Claude says so in its request, which it is told to do only after asking you, and the old file is always kept in `design-assets/_old`.
 
 ## Matching a look, and changing an image
 
@@ -60,6 +69,7 @@ The object is generated on a flat magenta or green background, which is then rem
 | `chatgpt.enabled`, `gemini.enabled` | Turn a service off. |
 | `chatgpt.maxPerDay`, `gemini.maxPerDay` | Daily limit. |
 | `gemini.modes` | Names from Gemini's mode menu to use for `standard` and `best` quality. Empty leaves the menu alone. |
+| `exportFolder` | The folder finished images are saved into, e.g. `"C:/my-game/assets"`. It must exist. Empty means `exports` in this folder. |
 | `tunnel` | See below. |
 
 ## The address

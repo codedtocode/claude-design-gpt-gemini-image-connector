@@ -9,9 +9,9 @@ const DENSITY = 2; // image pixels per CSS pixel
 /**
  * @param {Buffer} raw the image as the website produced it
  * @param {object} spec a validated spec (see spec.mjs)
- * @param {{maxBytes: number}} options largest file that may be returned
+ * @param {{maxBytes: number, density?: number}} options largest file that may be returned, and image pixels per CSS pixel
  */
-export async function finish(raw, spec, { maxBytes }) {
+export async function finish(raw, spec, { maxBytes, density = DENSITY }) {
   const warnings = [];
   let art = raw;
   if (spec.transparent) {
@@ -21,14 +21,13 @@ export async function finish(raw, spec, { maxBytes }) {
   }
   const make = { nine_slice: nineSlice, exact: exactFit, contain: containFit, cover: coverFit }[spec.fit];
   // If the file is too large to send back, work out from its size how far to lower the pixel density.
-  let density = DENSITY;
   for (let attempt = 0; attempt < 6; attempt++) {
     const shaped = await make(art, spec, density);
     const file = await encode(shaped.png, spec.transparent, maxBytes);
     const real = shaped.width / (shaped.cssWidth ?? spec.width);
     if (file.data) {
-      if (real < 0.95) warnings.push(`The image had to be reduced to ${real.toFixed(2)}x to be small enough to send. The full-size original is on the user's computer.`);
-      return { ...file, width: shaped.width, height: shaped.height, css: shaped.css, notes: shaped.notes ?? [], warnings: [...warnings, ...(shaped.warnings ?? [])] };
+      if (attempt && real < 0.95) warnings.push(`The image had to be reduced to ${real.toFixed(2)}x to be small enough to send. The full-size original is on the user's computer.`);
+      return { ...file, width: shaped.width, height: shaped.height, css: shaped.css, stretch: shaped.stretch, notes: shaped.notes ?? [], warnings: [...warnings, ...(shaped.warnings ?? [])] };
     }
     density = Math.min(density, real) * Math.min(0.9, Math.sqrt(maxBytes / file.tooBig) * 0.95);
   }
@@ -53,6 +52,7 @@ async function nineSlice(art, spec, density) {
   return {
     png, ...size, warnings, cssWidth: (size.width * cssCorner) / slice,
     css: frameCss({ slice, cssCorner, fill: m.flatCentre ? m.fill : null }),
+    stretch: { slice, corner: cssCorner, fill: m.flatCentre ? m.fill : null },
     notes: [
       `The visible border is ${spec.border}px thick; each corner needs ${cssCorner}px. Smallest usable box: ${cssCorner * 2}x${cssCorner * 2}px.`,
       'Put these rules on an empty layer behind the content (position:absolute; inset:0), so the content can use its own padding.',

@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { BrowserSession } from './browser/session.mjs';
 import { ROOT, loadConfig } from './config.mjs';
 import { UserError } from './errors.mjs';
+import { Exporter } from './export.mjs';
 import { createHttpServer } from './http.mjs';
 import { Library } from './library.mjs';
 import { buildMcpServer } from './mcp.mjs';
@@ -23,6 +24,7 @@ async function main() {
   const store = new Store({ images: path.join(ROOT, 'design-assets'), state: stateDir });
   const references = new References({ folder: path.join(ROOT, 'references'), store });
   const library = new Library({ folder: path.join(ROOT, 'library'), maxBytes: config.maxImageBytes });
+  const exporter = new Exporter({ folder: exportFolder(config), store });
   const secret = readSecret();
   const logFile = path.join(stateDir, 'server.log');
   const log = (line) => {
@@ -44,7 +46,7 @@ async function main() {
     return check;
   };
 
-  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, config, checkAccounts, log }) });
+  const { server, instance } = createHttpServer({ secret, log, makeMcpServer: () => buildMcpServer({ studio, store, references, library, exporter, config, checkAccounts, log }) });
   await new Promise((resolve, reject) => {
     server.once('error', (err) => reject(err.code === 'EADDRINUSE' ? new UserError(`Port ${config.port} is in use. Is the connector already running? Otherwise set another "port" in config.json.`) : err));
     server.listen(config.port, '127.0.0.1', resolve);
@@ -69,6 +71,17 @@ async function main() {
   const tunnel = new Tunnel({ settings: config.tunnel, port: config.port, instance, stateDir, log });
   show(await tunnel.open());
   tunnel.watch(show);
+}
+
+/** A folder from config.json must exist already: creating a mistyped one would hide the mistake. */
+function exportFolder(config) {
+  if (!config.exportFolder) {
+    fs.mkdirSync(path.join(ROOT, 'exports'), { recursive: true });
+    return path.join(ROOT, 'exports');
+  }
+  const folder = path.resolve(ROOT, config.exportFolder);
+  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new UserError(`The "exportFolder" in config.json does not exist: ${folder}`);
+  return folder;
 }
 
 function readSecret() {

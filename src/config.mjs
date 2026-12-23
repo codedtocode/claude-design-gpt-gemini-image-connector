@@ -24,6 +24,7 @@ const schema = z.strictObject({
     z.strictObject({ mode: z.literal('none') }),
   ]).default({ mode: 'quick' }),
   browserData: z.string().default(''), // user data folder of the browser; empty = Microsoft Edge
+  exportFolder: z.string().default(''), // the only place export_images may write to, such as the picture folder of a project; empty = exports/ next to this program
   maxImageBytes: z.number().int().default(105_000), // claude.ai takes about 150,000 characters per tool result
   waitSeconds: z.number().int().max(200).default(95), // answer before the tunnel gives up; longer jobs are fetched with get_image
 });
